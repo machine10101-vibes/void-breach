@@ -6,7 +6,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { GameAudio } from "./audio";
-import { animatePlayer, animateShade, createExoSuit, createShade, disposeShade, setPlayerGun, clearShadeTemplates, type EnemyRig, type PlayerRig } from "./characters";
+import { animatePlayer, animateShade, setHandPose, createExoSuit, createShade, disposeShade, setPlayerGun, clearShadeTemplates, type EnemyRig, type PlayerRig } from "./characters";
 import { collidePlayer, groundHeight, rayPillar, rayWorld, rayWorldHit, resolveCircleAabb, clamp } from "./collision";
 import {
   Decals,
@@ -375,7 +375,7 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
   const heroLight = new THREE.PointLight(0xc4d6ff, 3, 9, 2);
   scene.add(muzzleLight, overLight, blastLight, heroLight);
 
-  const sky = createSky();
+  const sky = createSky(false, isMobile);
   sky.mesh.scale.setScalar(400);
   scene.add(sky.mesh);
 
@@ -2298,6 +2298,7 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
     view: (v) => {
       qaView = v;
     },
+    hands: setHandPose,
     state: () => ({
       phase,
       hp,

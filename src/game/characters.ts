@@ -10,7 +10,7 @@ import type { GunModel } from "./weapons";
 /* Vanguard exo-suit                                                   */
 /* ------------------------------------------------------------------ */
 
-type Arm = { upper: THREE.Group; lower: THREE.Group; shoulder: THREE.Vector3 };
+type Arm = { upper: THREE.Group; lower: THREE.Group; hand: THREE.Group; shoulder: THREE.Vector3 };
 type Leg = { thigh: THREE.Group; knee: THREE.Group; foot: THREE.Group };
 
 export type PlayerRig = {
@@ -51,6 +51,8 @@ export type PlayerAnim = {
 
 const UPPER = 0.32;
 const LOWER = 0.32;
+/** Elbow to wrist; the gauntlet turns on its own joint past this. */
+const WRIST = 0.285;
 const HIP_Y = 0.965;
 const ROLL_Y = 0.6;
 const THIGH = 0.42;
@@ -396,6 +398,113 @@ export function createExoSuit(mat: Materials): PlayerRig {
   add(G.box(0.04, 0.012, 0.01), mat.ember, head, 0, 0.13, -0.138).castShadow = false;
   add(G.cyl(0.004, 0.003, 0.14, 5), mat.gunmetal, head, 0.114, 0.25, -0.03, -0.15);
 
+  /* hands ------------------------------------------------------------- */
+  /**
+   * Gauntlet in wrist space: fingers run down -y, the palm faces +z and the thumb sits on
+   * the body's outer edge. Each hand is modelled closed on its job: the right around a pistol
+   * grip with the index laid along the frame, the left cupped under a handguard.
+   */
+  const mkHand = (hand: THREE.Object3D, s: number) => {
+    const trigger = s < 0;
+    const X = new THREE.Vector3();
+    const Y = new THREE.Vector3();
+    const Z = new THREE.Vector3();
+    const O = new THREE.Vector3();
+    const basis = new THREE.Matrix4();
+    /** Place geometry so its -y axis runs p0 to p1 and its -z axis faces `back`. */
+    const seg = (geo: THREE.BufferGeometry, m: THREE.Material, p0: THREE.Vector3, p1: THREE.Vector3, back: THREE.Vector3, along = 0.5, lift = 0) => {
+      Y.subVectors(p0, p1).normalize();
+      Z.copy(back).multiplyScalar(-1);
+      Z.addScaledVector(Y, -Z.dot(Y)).normalize();
+      X.crossVectors(Y, Z);
+      basis.makeBasis(X, Y, Z);
+      const mesh = new THREE.Mesh(geo, m);
+      mesh.quaternion.setFromRotationMatrix(basis);
+      mesh.position.lerpVectors(p0, p1, along).addScaledVector(Z, -lift);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      hand.add(mesh);
+      return mesh;
+    };
+    /** One phalanx: gloved core, a three-facet steel lame over the back, a dark joint. */
+    const phalanx = (p0: THREE.Vector3, p1: THREE.Vector3, back: THREE.Vector3, w: number, tip: boolean) => {
+      const len = p0.distanceTo(p1);
+      const t = w * 0.9;
+      seg(G.rbox(w, len + (tip ? 0.004 : 0.003), t, tip ? 0.006 : 0.0035, 1), P, p0, p1, back, tip ? 0.52 : 0.5);
+      const r = w * 0.57;
+      const lame = flat(new THREE.CylinderGeometry(r * (tip ? 0.8 : 0.96), r, len * (tip ? 0.86 : 0.74), 3, 1, false, HALF, Math.PI));
+      seg(lame, A, p0, p1, back, tip ? 0.5 : 0.46, t / 2 + 0.0035 - r * 0.72).scale.set(1, 1, 0.72);
+      add(G.sph(w * 0.52, 7, 5), T, hand, p0.x, p0.y, p0.z);
+    };
+
+    // palm: one outline cut from the glove, thicker toward the heel of the thumb
+    const outline: [number, number][] = [[-0.027, 0.006], [0.027, 0.006], [0.039, -0.02], [0.042, -0.05], [0.04, -0.088], [-0.038, -0.083], [-0.04, -0.05], [-0.034, -0.02]];
+    const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x * s, y)));
+    const palm = new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.005, bevelSize: 0.004, bevelSegments: 1, steps: 1 });
+    palm.translate(0, 0, -0.01);
+    const puv = palm.getAttribute("uv");
+    for (let i = 0; i < puv.count; i++) puv.setXY(i, puv.getX(i) * 9, puv.getY(i) * 9);
+    add(palm, P, hand, 0, 0, 0);
+    add(G.sph(0.017, 9, 7), P, hand, s * 0.028, -0.032, 0.011, 0, 0, 0, 1, 1.45, 0.7);
+    add(G.rbox(0.052, 0.036, 0.005, 0.002, 1), T, hand, s * -0.004, -0.058, 0.0155);
+
+    // cuff, three lames over the back of the hand, a knuckle plate with four spikes
+    add(
+      pl({ len: 0.04, r0: 0.049, r1: 0.039, arc: 4.4, center: Math.PI, thick: 0.007, u: [-0.62, -0.22, 0.22, 0.62], v: [0.6], top: (u) => 0.012 * tri(u, 0, 0.5), bot: (u) => 0.006 * Math.abs(u), shape: (u) => 0.004 * tri(u, 0, 0.22) }),
+      A, hand, 0, 0.03, 0,
+    );
+    add(flat(G.cyl(0.0405, 0.039, 0.008, 8)), T, hand, 0, -0.012, 0);
+    for (let k = 0; k < 3; k++) {
+      add(
+        pl({ len: 0.035, r0: 0.042 + k * 0.003, r1: 0.045 + k * 0.002, arc: 1.95, center: Math.PI, thick: 0.006, u: [-0.55, 0, 0.55], v: [0.7], bot: (u) => 0.007 * tri(u, 0, 0.55), shape: (u) => 0.003 * tri(u, 0, 0.55) }),
+        A, hand, 0, 0.002 - k * 0.026, 0.0235 - (2 - k) * 0.0022,
+      );
+    }
+    add(
+      pl({ len: 0.024, r0: 0.051, r1: 0.05, arc: 1.9, center: Math.PI, thick: 0.007, u: [-0.72, -0.25, 0.25, 0.72], v: [0.5], bot: (u) => 0.004 * Math.abs(Math.sin(u * Math.PI * 2)), shape: (_u, v) => 0.003 * tri(v, 0.5, 0.5) }),
+      AB, hand, 0, -0.07, 0.027,
+    );
+    stud(hand, Math.PI - 0.62, 0.046, -0.012, 0, 0.0235, 0.005);
+    stud(hand, Math.PI + 0.62, 0.046, -0.012, 0, 0.0235, 0.005);
+
+    // fingers: index to little, each with its own curl (cumulative angle at each joint)
+    const fx = [0.029, 0.0098, -0.0096, -0.0272];
+    const fy = [-0.086, -0.09, -0.087, -0.08];
+    const lens = [[0.04, 0.025, 0.021], [0.044, 0.029, 0.022], [0.041, 0.027, 0.021], [0.032, 0.021, 0.019]];
+    const wid = [0.0176, 0.018, 0.0172, 0.0154];
+    const splay = [0.07, 0.02, -0.03, -0.09];
+    const wrapR = [[0.87, 2.18, 3.23], [0.87, 2.18, 3.23], [0.9, 2.22, 3.25], [0.96, 2.3, 3.3]];
+    const curl = trigger ? [[0.12, 0.34, 0.6], wrapR[1], wrapR[2], wrapR[3]] : [[0.7, 1.6, 2.1], [0.78, 1.66, 2.12], [0.8, 1.7, 2.16], [0.84, 1.76, 2.2]];
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const back = new THREE.Vector3();
+    for (let i = 0; i < 4; i++) {
+      a.set(s * fx[i], fy[i], 0.001);
+      add(flat(G.cone(0.0082, 0.011, 4)), mat.steel, hand, a.x, a.y + 0.004, -0.0235, -HALF, 0, 0);
+      for (let j = 0; j < 3; j++) {
+        const th = curl[i][j];
+        const len = lens[i][j];
+        b.set(a.x + s * splay[i] * len * Math.max(0, Math.cos(th)), a.y - Math.cos(th) * len, a.z + Math.sin(th) * len);
+        back.set(0, -Math.sin(th), -Math.cos(th));
+        phalanx(a, b, back, wid[i] * (1 - j * 0.06), j === 2);
+        a.copy(b);
+      }
+    }
+
+    // thumb: over the backstrap and forward along the far side, or up the near side of the handguard
+    const path: [number, number, number][] = trigger
+      ? [[0.035, -0.026, 0.006], [0.043, -0.035, 0.041], [0.043, -0.063, 0.064], [0.04, -0.09, 0.067]]
+      : [[0.035, -0.026, 0.006], [0.056, -0.038, 0.03], [0.08, -0.044, 0.046], [0.103, -0.047, 0.052]];
+    const hollow = trigger ? O.set(0, -0.075, 0.031) : O.set(0, -0.082, 0.045);
+    const tw = [0.0215, 0.0195, 0.018];
+    for (let j = 0; j < 3; j++) {
+      a.set(s * path[j][0], path[j][1], path[j][2]);
+      b.set(s * path[j + 1][0], path[j + 1][1], path[j + 1][2]);
+      back.set(s * 0.02, (a.y + b.y) / 2 - hollow.y, (a.z + b.z) / 2 - hollow.z);
+      phalanx(a, b, back, tw[j], j === 2);
+    }
+  };
+
   /* arms -------------------------------------------------------------- */
   const mkArm = (s: number): Arm => {
     const shoulder = new THREE.Vector3(s * 0.232, 0.43, 0);
@@ -435,19 +544,11 @@ export function createExoSuit(mat: Materials): PlayerRig {
     stud(lower, vc - 1.1, 0.056, -0.085, 0, 0, 0.006);
     stud(lower, vc + 1.1, 0.056, -0.085, 0, 0, 0.006);
     add(flat(G.cyl(0.043, 0.041, 0.022, 8)), T, lower, 0, -0.262, 0);
-    // gauntlet: palm, lames over the back of the hand, curled fingers and thumb
-    const hy = -LOWER + 0.008;
-    add(G.rbox(0.066, 0.07, 0.036, 0.008), P, lower, 0, hy, 0);
-    add(G.rbox(0.06, 0.03, 0.012, 0.003), A, lower, 0, hy + 0.018, -0.022);
-    add(G.rbox(0.062, 0.026, 0.012, 0.003), A, lower, 0, hy - 0.008, -0.025, 0.12);
-    add(G.rbox(0.064, 0.016, 0.02, 0.004), T, lower, 0, hy - 0.03, -0.014);
-    for (let i = 0; i < 4; i++) {
-      const fx = (i - 1.5) * 0.0165;
-      add(G.rbox(0.0145, 0.04, 0.018, 0.004), P, lower, fx, hy - 0.048, 0.006, 0.7);
-      add(G.rbox(0.0135, 0.032, 0.016, 0.004), P, lower, fx, hy - 0.062, 0.03, 1.9);
-    }
-    add(G.rbox(0.018, 0.045, 0.02, 0.005), P, lower, s * -0.04, hy - 0.012, 0.014, 0.5, 0, s * 0.5);
-    return { upper, lower, shoulder };
+    // wrist joint, then an articulated gauntlet already closed around what it holds
+    add(G.sph(0.035, 10, 8), U, lower, 0, -WRIST + 0.004, 0);
+    const hand = bone(lower, "hand", 0, -WRIST, 0);
+    mkHand(hand, s);
+    return { upper, lower, hand, shoulder };
   };
   const armL = mkArm(1);
   const armR = mkArm(-1);
@@ -576,13 +677,13 @@ const q1 = new THREE.Quaternion();
 const e1 = new THREE.Euler();
 
 /** Analytic two-bone IK in the parent (spine) space. */
-function solveArm(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3) {
+function solveArm(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3, fore = LOWER) {
   const s = arm.shoulder;
   const dir = v1.subVectors(target, s);
   let d = dir.length();
   dir.divideScalar(d || 1);
-  d = Math.min(Math.max(d, 0.08), UPPER + LOWER - 0.004);
-  const cosA = (UPPER * UPPER + d * d - LOWER * LOWER) / (2 * UPPER * d);
+  d = Math.min(Math.max(d, 0.08), UPPER + fore - 0.004);
+  const cosA = (UPPER * UPPER + d * d - fore * fore) / (2 * UPPER * d);
   const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
   const perp = v2.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
   const elbow = v3.copy(dir).multiplyScalar(UPPER * cosA).addScaledVector(perp, UPPER * sinA);
@@ -591,6 +692,47 @@ function solveArm(arm: Arm, target: THREE.Vector3, pole: THREE.Vector3) {
   q1.copy(arm.upper.quaternion).invert();
   hand.applyQuaternion(q1);
   arm.lower.quaternion.setFromUnitVectors(DOWN, hand);
+}
+
+/** A hand's orientation on the weapon, from where its fingers point and its palm faces (gun space). */
+function gripQuat(fingers: [number, number, number], palm: [number, number, number]) {
+  const y = new THREE.Vector3(...fingers).normalize().multiplyScalar(-1);
+  const z = new THREE.Vector3(...palm);
+  z.addScaledVector(y, -z.dot(y)).normalize();
+  const x = new THREE.Vector3().crossVectors(y, z);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+/** Hand poses, with the point inside each closed hand that sits on the weapon (wrist space). */
+export const HANDS = {
+  gripR: gripQuat([0.12, -0.42, 0.9], [1, 0, -0.1]),
+  holdR: new THREE.Vector3(0.024, -0.075, 0.031),
+  gripL: gripQuat([-0.8, 0.05, 0.6], [-0.25, 1, 0]),
+  holdL: new THREE.Vector3(0, -0.082, 0.018),
+  // support hand wrapped around an upright (a magazine) instead of cupped under a handguard
+  sideL: gripQuat([-0.35, -0.12, 0.9], [-1, 0, -0.25]),
+  holdSideL: new THREE.Vector3(0, -0.084, 0.034),
+};
+/** QA: re-pose a hand on the weapon without a rebuild. */
+type V3 = [number, number, number];
+export function setHandPose(o: { fr?: V3; pr?: V3; hr?: V3; fl?: V3; pl?: V3; hl?: V3; fs?: V3; ps?: V3; hs?: V3 }) {
+  if (o.fs && o.ps) HANDS.sideL.copy(gripQuat(o.fs, o.ps));
+  if (o.hs) HANDS.holdSideL.set(...o.hs);
+  if (o.fr && o.pr) HANDS.gripR.copy(gripQuat(o.fr, o.pr));
+  if (o.fl && o.pl) HANDS.gripL.copy(gripQuat(o.fl, o.pl));
+  if (o.hr) HANDS.holdR.set(...o.hr);
+  if (o.hl) HANDS.holdL.set(...o.hl);
+}
+const q2 = new THREE.Quaternion();
+const q3 = new THREE.Quaternion();
+const v5 = new THREE.Vector3();
+
+/** Reach for a point on the weapon and turn the gauntlet to lie on it. */
+function placeHand(arm: Arm, at: THREE.Vector3, gun: THREE.Quaternion, grip: THREE.Quaternion, hold: THREE.Vector3, pole: THREE.Vector3) {
+  q2.multiplyQuaternions(gun, grip);
+  v5.copy(hold).applyQuaternion(q2);
+  solveArm(arm, v4.copy(at).sub(v5), pole, WRIST);
+  q3.multiplyQuaternions(arm.upper.quaternion, arm.lower.quaternion).invert();
+  arm.hand.quaternion.multiplyQuaternions(q3, q2);
 }
 
 const POLE_R = new THREE.Vector3(-0.7, -1, -0.35);
@@ -651,11 +793,11 @@ export function animatePlayer(rig: PlayerRig, a: PlayerAnim) {
     g.mag.position.copy(g.magRest);
     g.mag.position.y -= mp * 0.16;
     const rt = v1.copy(g.grip).applyQuaternion(gm.quaternion).add(gm.position);
-    solveArm(rig.armR, v4.copy(rt), POLE_R);
+    placeHand(rig.armR, rt, gm.quaternion, HANDS.gripR, HANDS.holdR, POLE_R);
     const lt = v1.copy(g.fore);
     if (mp > 0) lt.lerp(v2.copy(g.magRest).add(v3.set(0, -0.1 - mp * 0.16, 0)), Math.min(1, mp * 3));
     lt.applyQuaternion(gm.quaternion).add(gm.position);
-    solveArm(rig.armL, v4.copy(lt), POLE_L);
+    placeHand(rig.armL, lt, gm.quaternion, g.foreSide ? HANDS.sideL : HANDS.gripL, g.foreSide ? HANDS.holdSideL : HANDS.holdL, POLE_L);
   }
 
   // dodge roll / death tumble

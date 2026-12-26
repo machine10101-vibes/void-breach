@@ -9,7 +9,9 @@ export type GunModel = {
   /** Local-space anchors (gun points down +z). */
   muzzle: THREE.Vector3;
   grip: THREE.Vector3;
+  /** Bottom-centre of what the support hand cups, or the centre of an upright it wraps when `foreSide`. */
   fore: THREE.Vector3;
+  foreSide?: boolean;
   eject: THREE.Vector3;
   mag: THREE.Object3D;
   magRest: THREE.Vector3;
@@ -204,7 +206,7 @@ function rifle(mat: Materials): GunModel {
     group: g,
     muzzle: new THREE.Vector3(0, BY, 0.775),
     grip: new THREE.Vector3(0, -0.105, -0.105),
-    fore: new THREE.Vector3(0, -0.06, 0.3),
+    fore: new THREE.Vector3(0, BY - 0.034, 0.212),
     eject: new THREE.Vector3(-0.04, 0.03, 0.05),
     mag,
     magRest: mag.position.clone(),
@@ -286,7 +288,7 @@ function shotgun(mat: Materials): GunModel {
     group: g,
     muzzle: new THREE.Vector3(0, BY, 0.74),
     grip: new THREE.Vector3(0, -0.105, -0.125),
-    fore: new THREE.Vector3(0, -0.05, 0.3),
+    fore: new THREE.Vector3(0, -0.06, 0.28),
     eject: new THREE.Vector3(-0.04, 0.026, 0.03),
     mag,
     magRest: mag.position.clone(),
@@ -361,7 +363,8 @@ function smg(mat: Materials): GunModel {
     group: g,
     muzzle: new THREE.Vector3(0, BY, 0.455),
     grip: new THREE.Vector3(0, -0.1, -0.078),
-    fore: new THREE.Vector3(0, -0.16, 0.09),
+    fore: new THREE.Vector3(0, -0.135, 0.09),
+    foreSide: true,
     eject: new THREE.Vector3(-0.036, 0.026, 0.04),
     mag,
     magRest: mag.position.clone(),

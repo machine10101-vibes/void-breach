@@ -128,6 +128,8 @@ export type ControlsProbe = {
   zoom?: (f: number) => void;
   /** Camera override relative to the player: [x, y, z, lookX, lookY, lookZ], or null. */
   view?: (v: number[] | null) => void;
+  /** Re-pose the hero's hands on the weapon (fingers direction, palm normal, hold point per hand). */
+  hands?: (o: Record<string, [number, number, number]>) => void;
 };
 
 declare global {
