@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { G, add, bakeBones, bone, flat, plate, type PlateOpts } from "./build";
 import type { Materials } from "./materials";
+import { shadeShader } from "./materials";
 import { makeLabel, makeSuitPlateSet } from "./textures";
 import type { EnemyKind } from "./types";
 import type { GunModel } from "./weapons";
@@ -86,7 +87,7 @@ export function createExoSuit(mat: Materials): PlayerRig {
   const roll = bone(group, "roll", 0, ROLL_Y, 0);
   const hips = bone(roll, "hips", 0, HIP_Y - ROLL_Y, 0);
   // forged steel with its own per-piece wear texture
-  const suit = makeSuitPlateSet(17, 512);
+  const suit = makeSuitPlateSet(17, mat.texScale < 1 ? 512 : 1024);
   const A = mat.armor.clone();
   A.color.setHex(0xf4f7fc);
   A.map = suit.map ?? null;
@@ -97,6 +98,15 @@ export function createExoSuit(mat: Materials): PlayerRig {
   A.roughness = 1.0;
   A.clearcoat = 0;
   A.envMapIntensity = 2.0;
+  // the same steel carrying painted unit markings
+  const marked = (set: { map?: THREE.Texture; roughnessMap?: THREE.Texture }) => {
+    const m = A.clone();
+    m.map = set.map ?? null;
+    m.roughnessMap = set.roughnessMap ?? null;
+    return m;
+  };
+  const AS = marked(suit.stripe);
+  const AB = marked(suit.bar);
   const T = mat.armorTrim;
   const U = mat.undersuit;
   const P = mat.polymer;
@@ -225,6 +235,12 @@ export function createExoSuit(mat: Materials): PlayerRig {
     const hose = add(G.torus(0.14, 0.011, 6, 14, Math.PI * 0.75), U, spine, s * 0.06, 0.25, -0.02);
     hose.rotation.set(HALF, 0, s > 0 ? -0.3 : Math.PI * 0.25 + 0.3);
   }
+  // yoke: a keeled plate closing the gap between breastplate and collar
+  add(
+    pl({ len: 0.075, r0: 0.113, r1: 0.176, arc: 2.5, sz: 0.8, thick: 0.01, u: [-0.5, 0, 0.5], v: [0.5], top: (u) => -0.012 * tri(u, 0, 0.5), shape: (u) => 0.008 * tri(u, 0, 0.5) }),
+    A, spine, 0, 0.497, 0,
+  );
+  for (const k of [-0.7, 0.7]) stud(spine, k, 0.15, 0.452, 0, 0, 0.006);
   // gorget: an eight-sided collar, with a standing guard at the back of the neck
   add(
     pl({ len: 0.06, r0: 0.07, r1: 0.108, arc: TAU * 0.999, center: Math.PI, sz: 0.95, thick: 0.009, u: [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75], v: [0.5] }),
@@ -234,19 +250,61 @@ export function createExoSuit(mat: Materials): PlayerRig {
     pl({ len: 0.075, r0: 0.084, r1: 0.102, arc: 2.6, center: Math.PI, sz: 0.95, thick: 0.009, u: [-0.5, 0, 0.5], v: [0.5], top: (u) => -0.03 * Math.abs(u) }),
     A, spine, 0, 0.578, 0,
   );
-  // compact life-support pack: the part the chase camera actually stares at
-  add(G.rbox(0.21, 0.23, 0.08, 0.008), T, spine, 0, 0.365, -0.2);
-  add(G.rbox(0.15, 0.16, 0.03, 0.005), A, spine, 0, 0.385, -0.247);
-  add(G.rbox(0.19, 0.03, 0.07, 0.005), mat.gunmetal, spine, 0, 0.49, -0.2);
-  add(G.box(0.075, 0.012, 0.01), mat.ember, spine, 0, 0.3, -0.243).castShadow = false;
-  for (let i = -2; i <= 2; i++) add(G.box(0.01, 0.03, 0.008), mat.gunmetal, spine, i * 0.02, 0.273, -0.242);
-  for (const [bx, by] of [[-0.062, 0.45], [0.062, 0.45], [-0.062, 0.32], [0.062, 0.32]]) stud(spine, Math.PI, 0.263, by, bx, 0, 0.006);
+  // life-support pack: the part the chase camera actually stares at. A wedge-profiled housing
+  // carrying two armoured blades either side of a finned heat exchanger.
+  const packProfile = new THREE.Shape();
+  (
+    [
+      [0, 0.235],
+      [0.052, 0.235],
+      [0.078, 0.262],
+      [0.094, 0.33],
+      [0.094, 0.46],
+      [0.07, 0.507],
+      [0, 0.507],
+    ] as [number, number][]
+  ).forEach(([d, y], i) => (i ? packProfile.lineTo(d, y) : packProfile.moveTo(d, y)));
+  const packGeo = new THREE.ExtrudeGeometry(packProfile, { depth: 0.19, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006, bevelSegments: 1 });
+  packGeo.translate(0, 0, -0.095);
+  packGeo.rotateY(HALF);
+  add(packGeo, T, spine, 0, 0, -0.152);
+  const PZ = -0.248;
   for (const s of [-1, 1]) {
-    add(flat(G.cyl(0.027, 0.02, 0.09, 8)), mat.gunmetal, spine, s * 0.074, 0.232, -0.2, 0.12);
-    add(flat(G.torus(0.024, 0.005, 4, 8)), mat.steel, spine, s * 0.074, 0.26, -0.197, HALF + 0.12);
-    add(flat(G.cyl(0.015, 0.015, 0.012, 8)), mat.ember, spine, s * 0.074, 0.186, -0.206, 0.12).castShadow = false;
-    add(G.rbox(0.02, 0.13, 0.055, 0.004), mat.gunmetal, spine, s * 0.114, 0.38, -0.205);
-    add(flat(G.cyl(0.018, 0.018, 0.05, 8)), mat.steel, spine, s * 0.085, 0.5, -0.2, 0, 0, HALF);
+    add(G.rbox(0.062, 0.128, 0.014, 0.004), A, spine, s * 0.06, 0.395, PZ - 0.004);
+    add(G.box(0.05, 0.006, 0.004), mat.gunmetal, spine, s * 0.06, 0.37, PZ - 0.012);
+    for (const [bx, by] of [[-0.022, 0.05], [0.022, 0.05], [-0.022, -0.05], [0.022, -0.05]]) stud(spine, Math.PI, -PZ + 0.012, 0.395 + by, s * 0.06 + bx, 0, 0.005);
+    // latch dogs holding the blades down
+    add(G.rbox(0.016, 0.022, 0.012, 0.003), mat.steel, spine, s * 0.096, 0.43, PZ + 0.004);
+    add(G.rbox(0.016, 0.022, 0.012, 0.003), mat.steel, spine, s * 0.096, 0.36, PZ + 0.004);
+  }
+  // heat exchanger: a lit core seen through a stack of fins
+  add(G.box(0.044, 0.136, 0.006), mat.gunmetal, spine, 0, 0.395, PZ + 0.002);
+  add(G.box(0.022, 0.124, 0.006), mat.ember, spine, 0, 0.395, PZ - 0.002).castShadow = false;
+  for (let i = 0; i < 9; i++) add(G.box(0.042, 0.005, 0.016), mat.gunmetal, spine, 0, 0.339 + i * 0.014, PZ - 0.008, 0.35);
+  for (const s of [-1, 1]) add(G.box(0.004, 0.136, 0.018), mat.steel, spine, s * 0.023, 0.395, PZ - 0.007);
+  // bedroll tube across the top, strapped down
+  add(flat(G.cyl(0.03, 0.03, 0.184, 10)), mat.gunmetal, spine, 0, 0.512, -0.198, 0, 0, HALF);
+  for (const s of [-1, 1]) {
+    add(flat(G.cyl(0.033, 0.033, 0.012, 10)), mat.steel, spine, s * 0.094, 0.512, -0.198, 0, 0, HALF);
+    add(flat(G.cyl(0.0315, 0.0315, 0.016, 10)), P, spine, s * 0.05, 0.512, -0.198, 0, 0, HALF);
+  }
+  // intake louvres on the lower slope
+  for (let i = -3; i <= 3; i++) add(G.box(0.012, 0.05, 0.008), mat.gunmetal, spine, i * 0.02, 0.297, -0.24, 0.24);
+  add(G.box(0.15, 0.006, 0.01), mat.steel, spine, 0, 0.328, -0.246);
+  for (const s of [-1, 1]) {
+    // exhaust cans
+    add(flat(G.cyl(0.027, 0.02, 0.09, 8)), mat.gunmetal, spine, s * 0.074, 0.222, -0.2, 0.12);
+    add(flat(G.torus(0.024, 0.005, 4, 8)), mat.steel, spine, s * 0.074, 0.25, -0.197, HALF + 0.12);
+    add(flat(G.cyl(0.015, 0.015, 0.012, 8)), mat.ember, spine, s * 0.074, 0.176, -0.206, 0.12).castShadow = false;
+    // cell rack on each flank
+    add(G.rbox(0.02, 0.14, 0.055, 0.004), mat.gunmetal, spine, s * 0.106, 0.39, -0.205);
+    for (let i = 0; i < 3; i++) {
+      add(flat(G.cyl(0.015, 0.015, 0.026, 8)), mat.steel, spine, s * 0.124, 0.345 + i * 0.045, -0.205, 0, 0, HALF);
+      add(flat(G.cyl(0.009, 0.009, 0.03, 6)), mat.ember, spine, s * 0.126, 0.345 + i * 0.045, -0.205, 0, 0, HALF).castShadow = false;
+    }
+    // umbilical up to the helmet
+    const cord = add(G.torus(0.075, 0.007, 5, 10, Math.PI * 0.6), U, spine, s * 0.04, 0.505, -0.13);
+    cord.rotation.set(0, HALF, 0.5);
     const strap = add(G.torus(0.118, 0.012, 5, 12, Math.PI * 0.9), P, spine, s * 0.105, 0.4, 0.0);
     strap.rotation.set(0, HALF, 0.15);
     // pauldron: a faceted cap over two sliding lames
@@ -265,17 +323,17 @@ export function createExoSuit(mat: Materials): PlayerRig {
         bot: (u) => 0.03 * Math.abs(u) - 0.014,
         shape: (u, v) => prof(v, [[0, 0], [0.3, 0.046], [0.66, 0.063], [1, 0.068]]) + 0.006 * tri(u, 0, 0.5) * sm(0.2, 0.6, v),
       }),
-      A, spine, s * 0.212, 0.518, 0, 0, 0, s * -0.12,
+      AS, spine, s * 0.212, 0.518, 0, 0, 0, s * -0.12,
     );
     for (const k of [-0.9, 0.9]) stud(spine, s * HALF + k, 0.106, 0.425, s * 0.214, 0, 0.007);
   }
   add(G.box(0.012, 0.06, 0.05), mat.accent, spine, -0.312, 0.45, 0, 0, 0, 0.2);
   add(G.cyl(0.004, 0.003, 0.24, 5), mat.gunmetal, spine, 0.09, 0.6, -0.21, -0.12);
   const tag = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.1, 0.05),
+    new THREE.PlaneGeometry(0.05, 0.025),
     new THREE.MeshStandardMaterial({ map: makeLabel("V-07", "#0c0d10", null, 128, 64), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }),
   );
-  tag.position.set(0, 0.395, -0.2625);
+  tag.position.set(0.06, 0.43, -0.2598);
   tag.rotation.y = Math.PI;
   tag.userData.keep = true;
   spine.add(tag);
@@ -371,7 +429,7 @@ export function createExoSuit(mat: Materials): PlayerRig {
         bot: (u) => 0.01 * Math.abs(u),
         shape: (u, v) => prof(v, [[0, 0.009], [0.22, 0.002], [0.86, 0], [1, 0.004]]) + 0.007 * tri(u, 0, 0.36),
       }),
-      A, lower, 0, -0.05, 0,
+      s > 0 ? AB : A, lower, 0, -0.05, 0,
     );
     add(G.box(0.02, 0.065, 0.006), mat.ember, lower, Math.sin(vc + s * 0.5) * 0.058, -0.14, Math.cos(vc + s * 0.5) * 0.058, 0, vc + s * 0.5, 0).castShadow = false;
     stud(lower, vc - 1.1, 0.056, -0.085, 0, 0, 0.006);
@@ -463,7 +521,7 @@ export function createExoSuit(mat: Materials): PlayerRig {
         bot: (u) => 0.014 * Math.abs(u) - 0.024 * tri(u, 0, 0.62),
         shape: (u, v) => 0.014 * tri(u, 0, 0.62) * (1 - 0.4 * v) + prof(v, [[0, 0.009], [0.15, 0.002], [0.86, 0], [1, 0.007]]),
       }),
-      A, knee, 0, -0.07, 0,
+      AB, knee, 0, -0.07, 0,
     );
     // calf plate with an Achilles cut-out
     add(
@@ -1195,7 +1253,7 @@ export function clearShadeTemplates() {
 export function createShade(kind: EnemyKind, m: Materials): EnemyRig {
   const t = template(kind, m);
   const group = t.group.clone(true);
-  const skin = m.shade.clone();
+  const skin = shadeShader(m.shade.clone());
   const glow = m.shadeGlow.clone();
   const core = m.voidCore.clone();
   const b: Record<string, THREE.Object3D> = {};

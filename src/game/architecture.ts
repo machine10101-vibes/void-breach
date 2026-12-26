@@ -871,6 +871,82 @@ export function buildBuildings(level: Level, mat: Materials, props: THREE.Group,
     f.wallX(x - w / 2, z - d / 2, z + d / 2, 0, top - cutA, top - cutB, -1, FACADE_TILE_W, FACADE_TILE_H);
     f.wallZ(z + d / 2, x - w / 2, x + w / 2, 0, top - cutB, top - cutB, 1, FACADE_TILE_W, FACADE_TILE_H);
     f.wallZ(z - d / 2, x - w / 2, x + w / 2, 0, top - cutA, top - cutA, -1, FACADE_TILE_W, FACADE_TILE_H);
+    // a roof deck inside the broken parapet, so no tower is hollow against the sky
+    B.roofs.top(x - w / 2, x + w / 2, z - d / 2, z + d / 2, top - Math.max(cutA, cutB) - 0.3, 0.2);
+    if (floors > 11 && r() < 0.65) {
+      // setback crown, and on some a mast with an aircraft beacon still burning
+      const cw = w * (0.42 + r() * 0.2);
+      const cd = d * (0.42 + r() * 0.2);
+      const y0 = top - 9;
+      const y1 = top + (2 + Math.floor(r() * 5)) * FLOOR_H;
+      f.wallX(x + cw / 2, z - cd / 2, z + cd / 2, y0, y1, y1, 1, FACADE_TILE_W, FACADE_TILE_H);
+      f.wallX(x - cw / 2, z - cd / 2, z + cd / 2, y0, y1, y1, -1, FACADE_TILE_W, FACADE_TILE_H);
+      f.wallZ(z + cd / 2, x - cw / 2, x + cw / 2, y0, y1, y1, 1, FACADE_TILE_W, FACADE_TILE_H);
+      f.wallZ(z - cd / 2, x - cw / 2, x + cw / 2, y0, y1, y1, -1, FACADE_TILE_W, FACADE_TILE_H);
+      B.roofs.top(x - cw / 2, x + cw / 2, z - cd / 2, z + cd / 2, y1, 0.2);
+      if (r() < 0.6) {
+        const mh = 8 + r() * 14;
+        add(G.box(0.5, mh, 0.5), mat.iron, props, x, y1 + mh / 2, z).castShadow = false;
+        add(G.box(2.6, 0.3, 0.3), mat.iron, props, x, y1 + mh * 0.72, z).castShadow = false;
+        add(G.box(1.6, 0.25, 0.25), mat.iron, props, x, y1 + mh * 0.86, z).castShadow = false;
+        add(G.box(0.8, 0.8, 0.8), mat.ember, props, x, y1 + mh + 0.4, z).castShadow = false;
+      }
+    } else if (r() < 0.4) {
+      const tx = x + (r() - 0.5) * w * 0.5;
+      const tz = z + (r() - 0.5) * d * 0.5;
+      const ty = top - Math.max(cutA, cutB);
+      add(G.cyl(1.7, 1.8, 3.4, 10), mat.rust, props, tx, ty + 4.2, tz).castShadow = false;
+      add(G.cone(1.9, 1.1, 10), mat.rust, props, tx, ty + 6.4, tz).castShadow = false;
+      for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add(G.box(0.2, 2.6, 0.2), mat.iron, props, tx + lx * 1.2, ty + 1.3, tz + lz * 1.2).castShadow = false;
+    }
+  }
+  // tower cranes left standing over the unfinished blocks at either end of the street
+  for (const [cx, cz, ry] of [
+    [-22, -138, 0.25],
+    [27, 54, 2.7],
+  ]) {
+    const cg = new THREE.Group();
+    const H = 64;
+    const m = (geo: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, rz = 0) => {
+      add(geo, mat.iron, cg, x, y, z, rx, 0, rz).castShadow = false;
+    };
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) m(G.box(0.36, H, 0.36), sx * 1.1, H / 2, sz * 1.1);
+    for (let y = 2, k = 0; y < H; y += 3.2, k++) {
+      const lean = k % 2 ? 0.6 : -0.6;
+      m(G.box(2.2, 0.16, 0.16), 0, y, 1.1);
+      m(G.box(2.2, 0.16, 0.16), 0, y, -1.1);
+      m(G.box(3.9, 0.14, 0.14), 0, y + 1.6, 1.1, 0, lean * 1.6);
+      m(G.box(0.14, 0.14, 3.9), 1.1, y + 1.6, 0, lean * 1.6);
+    }
+    // slewing unit, cab, apex
+    m(G.box(3.2, 1.4, 3.2), 0, H + 0.7, 0);
+    add(G.box(2.0, 2.2, 1.8), mat.gunmetal, cg, 1.6, H + 0.3, 2.2).castShadow = false;
+    m(G.box(0.4, 9, 0.4), 0, H + 5.9, 0);
+    // jib and counter-jib: three chords laced together
+    const jib = 44;
+    const back = 14;
+    for (const [oy, oz] of [[3.4, 0], [1.6, -0.8], [1.6, 0.8]]) m(G.box(jib + back, 0.24, 0.24), (jib - back) / 2, H + oy, oz);
+    for (let x = -back + 1, k = 0; x < jib; x += 2.2, k++) {
+      m(G.box(0.12, 2.1, 0.12), x, H + 2.5, k % 2 ? 0.4 : -0.4, k % 2 ? 0.42 : -0.42, 0.5);
+    }
+    add(G.box(4, 2.4, 2.2), mat.concrete, cg, -back + 2.2, H + 0.4, 0).castShadow = false;
+    // pendant ties from the apex
+    const tie = (x1: number) => {
+      const dx = x1;
+      const dy = -6.6;
+      const len = Math.hypot(dx, dy);
+      m(G.box(len, 0.1, 0.1), x1 / 2, H + 10.4 + dy / 2, 0, 0, Math.atan2(dy, dx));
+    };
+    tie(jib * 0.72);
+    tie(-back + 1);
+    // trolley, fall and hook block
+    m(G.box(1.4, 0.5, 1.4), jib * 0.6, H + 1.2, 0);
+    m(G.box(0.07, 22, 0.07), jib * 0.6, H - 10, 0);
+    add(G.box(0.9, 1.2, 0.5), mat.hazard, cg, jib * 0.6, H - 21.4, 0).castShadow = false;
+    add(G.box(0.7, 0.7, 0.7), mat.ember, cg, 0, H + 10.8, 0).castShadow = false;
+    cg.position.set(cx, 0, cz);
+    cg.rotation.y = ry;
+    props.add(cg);
   }
   for (let i = 0; i < 14; i++) {
     const x = -70 + i * 11 + r() * 5;
@@ -883,6 +959,25 @@ export function buildBuildings(level: Level, mat: Materials, props: THREE.Group,
     f.wallZ(z - 6, x - w / 2, x + w / 2, 0, top - cut, top, -1, FACADE_TILE_W, FACADE_TILE_H);
     f.wallX(x + w / 2, z - 6, z + 6, 0, top, top - cut, 1, FACADE_TILE_W, FACADE_TILE_H);
     f.wallX(x - w / 2, z - 6, z + 6, 0, top - cut, top, -1, FACADE_TILE_W, FACADE_TILE_H);
+    B.roofs.top(x - w / 2, x + w / 2, z - 6, z + 6, top - cut - 0.3, 0.2);
+    // These close the view down the street, so they get what survives the haze: a torn
+    // crown of bare columns and floor plates, and the few windows still burning.
+    const face = i % 2 ? z + 6.06 : z - 6.06;
+    for (let k = 0; k < 7; k++) {
+      const ch = 2 + r() * 9;
+      add(G.box(0.7, ch, 0.7), mat.concrete, props, x + (r() - 0.5) * (w - 1), top - cut * r() + ch / 2 - 0.5, z + (r() - 0.5) * 11).castShadow = false;
+    }
+    for (let k = 0; k < 3; k++) {
+      const sw = w * (0.3 + r() * 0.45);
+      add(G.box(sw, 0.4, 12), mat.concrete, props, x + (r() - 0.5) * (w - sw), top - cut * 0.5 + k * FLOOR_H, z).castShadow = false;
+    }
+    const bays = Math.max(2, Math.floor(w / BAY_W));
+    const storeys = Math.floor((top - cut - GROUND_FLOOR_H) / FLOOR_H);
+    for (let k = 0; k < 5 + Math.floor(r() * 9); k++) {
+      const wx = x + (Math.floor(r() * bays) - bays / 2 + 0.5) * BAY_W;
+      const wy = GROUND_FLOOR_H + (Math.floor(r() * storeys) + 0.5) * FLOOR_H;
+      add(G.box(1.5, 1.8, 0.1), r() < 0.8 ? mat.lampLens : mat.shadeGlow, props, wx, wy, face).castShadow = false;
+    }
   }
 
   const out = new THREE.Group();

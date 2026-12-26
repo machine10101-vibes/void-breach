@@ -1244,7 +1244,19 @@ export function makeArmorSet(seed: number, size: number): SurfaceSet {
  * piece of armour): a worn bright rolled edge, a grimy crease inside it, a row
  * of rivets, hammer marks, grinding streaks, scratches and creeping rust.
  */
-export function makeSuitPlateSet(seed: number, size: number): SurfaceSet {
+export type SuitPlateSet = SurfaceSet & {
+  /** Same plate with a chipped ember band painted across it. */
+  stripe: SurfaceSet;
+  /** Same plate with a worn white unit bar. */
+  bar: SurfaceSet;
+};
+
+const smooth = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+export function makeSuitPlateSet(seed: number, size: number): SuitPlateSet {
   const r = rng(seed);
   const n = new TileNoise(seed + 7);
   const alb = mkCanvas(size, size);
@@ -1252,59 +1264,105 @@ export function makeSuitPlateSet(seed: number, size: number): SurfaceSet {
   const hgt = mkCanvas(size, size);
   const h = hgt.getContext("2d")!;
   const rgh = mkCanvas(size, size);
-  // grinding streaks run along the plate; darker oxide blooms sit over them
-  fillNoise(alb, (u, v) => 0.66 + (n.fbm(u, v * 0.1, 30, 3) - 0.5) * 0.2 + (n.fbm(u, v, 3, 4) - 0.5) * 0.3);
-  fillNoise(rgh, (u, v) => 0.36 + (n.fbm(u, v * 0.1, 30, 3) - 0.5) * 0.18 + n.fbm(u + 0.3, v, 5, 4) * 0.3);
-  fillNoise(hgt, (u, v) => 0.5 + (n.fbm(u, v, 9, 3) - 0.5) * 0.12 + (n.fbm(u, v * 0.1, 30, 2) - 0.5) * 0.05);
   const q = rgh.getContext("2d")!;
-  // cool steel tint
-  a.globalCompositeOperation = "multiply";
-  a.fillStyle = "rgb(226,232,240)";
-  a.fillRect(0, 0, size, size);
-  a.globalCompositeOperation = "source-over";
-  // hammer marks
-  for (let i = 0; i < 46; i++) {
+  const K = size / 512;
+  const m = size * 0.075;
+  // Ground steel: long grinding streaks under a fine tooth, mottled by oxide, tempered slightly
+  // blue in places and straw in others. The rolled edge is worn bright, unevenly.
+  const ia = a.createImageData(size, size);
+  const ih = h.createImageData(size, size);
+  const iq = q.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const brush = n.fbm(u, v * 0.05, 96, 2) - 0.5;
+      const mott = n.fbm(u, v, 4, 4) - 0.5;
+      const fine = n.fbm(u, v, 72, 2) - 0.5;
+      const tint = n.fbm(u + 0.37, v + 0.11, 2, 3);
+      const d = Math.min(x, y, size - 1 - x, size - 1 - y);
+      const wear = smooth(m * 1.5, m * 0.15, d + (mott + fine * 0.7) * m * 2.2);
+      const pit = smooth(0.8, 0.9, n.fbm(u + 0.6, v + 0.2, 52, 2)) * smooth(0.05, 0.25, mott + 0.1);
+      const L = 0.63 + brush * 0.17 + mott * 0.24 + fine * 0.06 + wear * 0.22 - pit * 0.15;
+      const i = (y * size + x) * 4;
+      ia.data[i] = Math.max(0, Math.min(255, L * (0.9 + tint * 0.09) * 255));
+      ia.data[i + 1] = Math.max(0, Math.min(255, L * (0.925 + tint * 0.035) * 255));
+      ia.data[i + 2] = Math.max(0, Math.min(255, L * (1.0 - tint * 0.11) * 255));
+      ia.data[i + 3] = 255;
+      const hv = 0.5 + brush * 0.035 + fine * 0.05 + mott * 0.07 - pit * 0.1;
+      ih.data[i] = ih.data[i + 1] = ih.data[i + 2] = Math.max(0, Math.min(255, hv * 255));
+      ih.data[i + 3] = 255;
+      const rv = 0.42 + brush * 0.16 + (mott + 0.5) * 0.2 + fine * 0.1 - wear * 0.24 + pit * 0.3;
+      iq.data[i] = iq.data[i + 1] = iq.data[i + 2] = Math.max(0, Math.min(255, rv * 255));
+      iq.data[i + 3] = 255;
+    }
+  }
+  a.putImageData(ia, 0, 0);
+  h.putImageData(ih, 0, 0);
+  q.putImageData(iq, 0, 0);
+  // planishing marks left by the hammer
+  for (let i = 0; i < 70; i++) {
     const x = r() * size;
     const y = r() * size;
-    const rad = (10 + r() * 26) * (size / 512);
+    const rad = (8 + r() * 24) * K;
     const up = r() < 0.4;
     const g = h.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, up ? "rgba(190,190,190,0.5)" : "rgba(60,60,60,0.55)");
+    g.addColorStop(0, up ? "rgba(186,186,186,0.45)" : "rgba(66,66,66,0.5)");
     g.addColorStop(1, "rgba(128,128,128,0)");
     h.fillStyle = g;
     h.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
-  const m = size * 0.075;
   const frame = (ctx: CanvasRenderingContext2D, inset: number, w: number, style: string) => {
     ctx.strokeStyle = style;
     ctx.lineWidth = w;
     ctx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
   };
-  // rolled edge: raised, polished bright by wear
-  frame(h, m * 0.4, m * 0.8, "rgb(205,205,205)");
-  frame(a, m * 0.4, m * 0.8, "rgba(236,240,246,0.42)");
-  frame(q, m * 0.4, m * 0.8, "rgba(40,40,40,0.6)");
-  // crease behind the roll where dirt and oil collect
-  frame(h, m * 0.95, size / 110, "rgb(26,26,26)");
-  frame(a, m * 0.98, size / 90, "rgba(14,12,10,0.7)");
-  frame(a, m * 1.25, size / 40, "rgba(30,24,18,0.22)");
-  // rivets
+  // rolled edge, then the crease behind it where dirt and oil collect
+  frame(h, m * 0.4, m * 0.8, "rgb(206,206,206)");
+  frame(h, m * 0.12, m * 0.22, "rgb(150,150,150)");
+  frame(a, m * 0.4, m * 0.8, "rgba(236,240,246,0.14)");
+  frame(h, m * 0.95, size / 110, "rgb(24,24,24)");
+  frame(a, m * 0.98, size / 90, "rgba(12,10,9,0.78)");
+  frame(a, m * 1.22, size / 46, "rgba(26,20,15,0.28)");
+  frame(a, m * 1.6, size / 24, "rgba(26,20,15,0.1)");
+  frame(q, m * 1.05, size / 60, "rgba(225,225,225,0.7)");
+  // rivets: domed heads sat in a shadowed seat, each weeping a little rust downward
   const per = 7;
   const rv = (x: number, y: number) => {
-    const g = h.createRadialGradient(x, y, 0, x, y, size / 58);
-    g.addColorStop(0, "rgb(250,250,250)");
-    g.addColorStop(0.7, "rgb(200,200,200)");
-    g.addColorStop(1, "rgba(128,128,128,0)");
+    const rr = size / 56;
+    if (r() < 0.6) {
+      const len = (10 + r() * 34) * K;
+      const dg = a.createLinearGradient(0, y, 0, y + len);
+      dg.addColorStop(0, `rgba(96,50,24,${0.25 + r() * 0.25})`);
+      dg.addColorStop(1, "rgba(96,50,24,0)");
+      a.fillStyle = dg;
+      a.fillRect(x - rr * 0.5, y, rr * (0.7 + r() * 0.6), len);
+      q.fillStyle = "rgba(230,230,230,0.35)";
+      q.fillRect(x - rr * 0.5, y, rr, len * 0.7);
+    }
+    a.fillStyle = "rgba(8,8,10,0.62)";
+    a.beginPath();
+    a.arc(x, y + rr * 0.18, rr * 1.12, 0, Math.PI * 2);
+    a.fill();
+    const g = h.createRadialGradient(x, y, 0, x, y, rr * 1.05);
+    g.addColorStop(0, "rgb(252,252,252)");
+    g.addColorStop(0.62, "rgb(214,214,214)");
+    g.addColorStop(0.9, "rgb(60,60,60)");
+    g.addColorStop(1, "rgba(60,60,60,0)");
     h.fillStyle = g;
-    h.fillRect(x - size / 50, y - size / 50, size / 25, size / 25);
-    a.fillStyle = "rgba(12,12,14,0.5)";
+    h.fillRect(x - rr * 1.2, y - rr * 1.2, rr * 2.4, rr * 2.4);
+    const ag = a.createRadialGradient(x - rr * 0.3, y - rr * 0.35, 0, x, y, rr * 0.9);
+    ag.addColorStop(0, "rgba(240,244,250,0.9)");
+    ag.addColorStop(0.5, "rgba(150,156,166,0.85)");
+    ag.addColorStop(1, "rgba(60,62,68,0.8)");
+    a.fillStyle = ag;
     a.beginPath();
-    a.arc(x, y + size / 300, size / 62, 0, Math.PI * 2);
+    a.arc(x, y, rr * 0.82, 0, Math.PI * 2);
     a.fill();
-    a.fillStyle = "rgba(225,230,238,0.55)";
-    a.beginPath();
-    a.arc(x - size / 500, y - size / 500, size / 110, 0, Math.PI * 2);
-    a.fill();
+    q.fillStyle = "rgba(70,70,70,0.8)";
+    q.beginPath();
+    q.arc(x, y, rr * 0.8, 0, Math.PI * 2);
+    q.fill();
   };
   const ri = m * 1.75;
   for (let i = 0; i <= per; i++) {
@@ -1316,57 +1374,225 @@ export function makeSuitPlateSet(seed: number, size: number): SurfaceSet {
       rv(size - ri, t);
     }
   }
-  // scratches and gouges down to bright metal
-  for (let i = 0; i < 170; i++) {
+  // Wear. Hairlines in swarms where something has dragged across the plate, a few deep gouges
+  // with a bright floor and a raised burr, and nicks hammered into the edge roll.
+  const stroke = (ctx: CanvasRenderingContext2D, x: number, y: number, ang: number, len: number, bend: number) => {
+    const ex = x + Math.cos(ang) * len;
+    const ey = y + Math.sin(ang) * len;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo((x + ex) / 2 - Math.sin(ang) * bend, (y + ey) / 2 + Math.cos(ang) * bend, ex, ey);
+    ctx.stroke();
+  };
+  for (let s = 0; s < 26; s++) {
+    const cx = r() * size;
+    const cy = r() * size;
+    const base = r() < 0.55 ? Math.PI / 2 + (r() - 0.5) * 0.8 : r() * Math.PI;
+    const count = 6 + Math.floor(r() * 22);
+    const spread = (8 + r() * 50) * K;
+    for (let i = 0; i < count; i++) {
+      const x = cx + (r() - 0.5) * spread * 2;
+      const y = cy + (r() - 0.5) * spread * 2;
+      const len = (6 + r() * r() * 120) * K;
+      const ang = base + (r() - 0.5) * 0.22;
+      a.strokeStyle = `rgba(238,243,250,${0.06 + r() * 0.26})`;
+      a.lineWidth = (0.35 + r() * 0.7) * K;
+      stroke(a, x, y, ang, len, (r() - 0.5) * len * 0.08);
+      q.strokeStyle = "rgba(34,34,34,0.4)";
+      q.lineWidth = 0.8 * K;
+      stroke(q, x, y, ang, len, 0);
+    }
+  }
+  for (let i = 0; i < 16; i++) {
     const x = r() * size;
     const y = r() * size;
-    const len = (4 + r() * r() * 110) * (size / 512);
-    const ang = r() < 0.6 ? Math.PI / 2 + (r() - 0.5) * 0.7 : r() * Math.PI;
-    const deep = r() < 0.2;
-    a.strokeStyle = deep ? `rgba(18,18,20,${0.3 + r() * 0.3})` : `rgba(240,244,250,${0.12 + r() * 0.35})`;
-    a.lineWidth = 0.5 + r() * (deep ? 1.6 : 1.0);
-    a.beginPath();
-    a.moveTo(x, y);
-    a.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-    a.stroke();
-    if (deep) {
-      h.strokeStyle = "rgb(48,48,48)";
-      h.lineWidth = 1.4;
-      h.beginPath();
-      h.moveTo(x, y);
-      h.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-      h.stroke();
-    }
-    q.strokeStyle = deep ? "rgba(200,200,200,0.4)" : "rgba(30,30,30,0.5)";
-    q.lineWidth = 1;
-    q.beginPath();
-    q.moveTo(x, y);
-    q.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-    q.stroke();
+    const len = (14 + r() * 90) * K;
+    const ang = r() * Math.PI;
+    const bend = (r() - 0.5) * len * 0.2;
+    const w = (1.1 + r() * 1.6) * K;
+    h.strokeStyle = "rgb(196,196,196)";
+    h.lineWidth = w * 2.2;
+    stroke(h, x, y, ang, len, bend);
+    h.strokeStyle = "rgb(30,30,30)";
+    h.lineWidth = w;
+    stroke(h, x, y, ang, len, bend);
+    a.strokeStyle = `rgba(14,14,16,${0.5 + r() * 0.3})`;
+    a.lineWidth = w * 1.5;
+    stroke(a, x, y + K, ang, len, bend);
+    a.strokeStyle = "rgba(246,249,253,0.85)";
+    a.lineWidth = w * 0.6;
+    stroke(a, x, y, ang, len, bend);
+    q.strokeStyle = "rgba(20,20,20,0.7)";
+    q.lineWidth = w;
+    stroke(q, x, y, ang, len, bend);
   }
-  // rust and soot creeping in from the lower edge and the crease
   for (let i = 0; i < 34; i++) {
-    const edge = r() < 0.6;
-    const x = edge ? (r() < 0.5 ? r() * m * 2.4 : size - r() * m * 2.4) : r() * size;
-    const y = edge ? r() * size : size * (0.55 + r() * 0.45);
-    const rad = (12 + r() * 46) * (size / 512);
-    const rust = r() < 0.55;
+    const side = Math.floor(r() * 4);
+    const t = r() * size;
+    const e = m * (0.15 + r() * 0.6);
+    const x = side === 0 ? e : side === 1 ? size - e : t;
+    const y = side === 2 ? e : side === 3 ? size - e : t;
+    const rad = (2 + r() * 5) * K;
+    h.fillStyle = "rgb(70,70,70)";
+    h.beginPath();
+    h.ellipse(x, y, rad, rad * (0.5 + r()), r() * 3, 0, Math.PI * 2);
+    h.fill();
+    a.fillStyle = "rgba(244,247,252,0.7)";
+    a.beginPath();
+    a.ellipse(x, y, rad * 0.8, rad * 0.5, r() * 3, 0, Math.PI * 2);
+    a.fill();
+  }
+  // rust and soot creeping in from the crease and the lower part of the plate
+  for (let i = 0; i < 44; i++) {
+    const edge = r() < 0.65;
+    const x = edge ? (r() < 0.5 ? r() * m * 2.6 : size - r() * m * 2.6) : r() * size;
+    const y = edge ? r() * size : size * (0.5 + r() * 0.5);
+    const rad = (10 + r() * 44) * K;
+    const rust = r() < 0.5;
+    const al = 0.16 + r() * 0.26;
     const g = a.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, rust ? `rgba(112,58,28,${0.22 + r() * 0.3})` : `rgba(16,14,12,${0.2 + r() * 0.3})`);
-    g.addColorStop(1, rust ? "rgba(112,58,28,0)" : "rgba(16,14,12,0)");
+    g.addColorStop(0, rust ? `rgba(118,60,28,${al})` : `rgba(14,12,11,${al})`);
+    g.addColorStop(0.6, rust ? `rgba(98,52,26,${al * 0.5})` : `rgba(14,12,11,${al * 0.5})`);
+    g.addColorStop(1, rust ? "rgba(98,52,26,0)" : "rgba(14,12,11,0)");
     a.fillStyle = g;
     a.fillRect(x - rad, y - rad, rad * 2, rad * 2);
     const g2 = q.createRadialGradient(x, y, 0, x, y, rad);
-    g2.addColorStop(0, "rgba(235,235,235,0.5)");
-    g2.addColorStop(1, "rgba(235,235,235,0)");
+    g2.addColorStop(0, "rgba(236,236,236,0.5)");
+    g2.addColorStop(1, "rgba(236,236,236,0)");
     q.fillStyle = g2;
     q.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
+  const normalMap = normalFromCanvas(hgt, 2.4, { clamp: true });
+  // Painted markings: enamel laid over the steel, then chipped back along its edges and wherever
+  // the plate has been struck.
+  const marked = (paint: (c: CanvasRenderingContext2D) => void): SurfaceSet => {
+    const layer = mkCanvas(size, size);
+    const l = layer.getContext("2d")!;
+    paint(l);
+    l.globalCompositeOperation = "destination-out";
+    for (let i = 0; i < 260; i++) {
+      const x = r() * size;
+      const y = r() * size;
+      const rad = (1 + r() * r() * 9) * K;
+      l.fillStyle = `rgba(0,0,0,${0.6 + r() * 0.4})`;
+      l.beginPath();
+      l.ellipse(x, y, rad, rad * (0.4 + r() * 0.8), r() * 3, 0, Math.PI * 2);
+      l.fill();
+    }
+    l.strokeStyle = "rgba(0,0,0,0.9)";
+    for (let i = 0; i < 70; i++) {
+      l.lineWidth = (0.5 + r() * 1.8) * K;
+      stroke(l, r() * size, r() * size, r() * Math.PI, (10 + r() * 90) * K, (r() - 0.5) * 8 * K);
+    }
+    // nothing survives on the rolled edge
+    l.lineWidth = m * 2.3;
+    l.strokeRect(0, 0, size, size);
+    l.globalCompositeOperation = "source-over";
+    const map = mkCanvas(size, size);
+    const mc = map.getContext("2d")!;
+    mc.drawImage(alb, 0, 0);
+    mc.globalAlpha = 0.9;
+    mc.drawImage(layer, 0, 0);
+    // the grain of the steel still reads through the paint
+    mc.globalAlpha = 0.28;
+    mc.globalCompositeOperation = "multiply";
+    mc.drawImage(alb, 0, 0);
+    mc.globalAlpha = 1;
+    mc.globalCompositeOperation = "source-over";
+    const rough = mkCanvas(size, size);
+    const rc = rough.getContext("2d")!;
+    rc.drawImage(rgh, 0, 0);
+    l.globalCompositeOperation = "source-in";
+    l.fillStyle = "rgb(168,168,168)";
+    l.fillRect(0, 0, size, size);
+    rc.globalAlpha = 0.85;
+    rc.drawImage(layer, 0, 0);
+    return { map: canvasTex(map, { srgb: true, clamp: true }), normalMap, roughnessMap: canvasTex(rough, { clamp: true }) };
+  };
+  const stripe = marked((c) => {
+    c.fillStyle = "#b8480c";
+    c.fillRect(0, size * 0.3, size, size * 0.2);
+    c.fillStyle = "#1a1b1e";
+    c.fillRect(0, size * 0.535, size, size * 0.03);
+  });
+  const bar = marked((c) => {
+    c.fillStyle = "#cfcabb";
+    c.fillRect(0, size * 0.58, size, size * 0.1);
+    c.fillRect(0, size * 0.705, size, size * 0.025);
+    c.fillStyle = "#1a1b1e";
+    for (let i = 0; i < 9; i++) c.fillRect(size * (0.12 + i * 0.09), size * 0.58, size * 0.012, size * 0.1);
+  });
   return {
     map: canvasTex(alb, { srgb: true, clamp: true }),
-    normalMap: normalFromCanvas(hgt, 2.2, { clamp: true }),
+    normalMap,
     roughnessMap: canvasTex(rgh, { clamp: true }),
+    stripe,
+    bar,
   };
+}
+
+/** Undersuit: a tight ballistic weave, quilted into panels by stitched seams. Tileable. */
+export function makeWeaveSet(seed: number, size: number): SurfaceSet {
+  const n = new TileNoise(seed);
+  const alb = mkCanvas(size, size);
+  const hgt = mkCanvas(size, size);
+  const rgh = mkCanvas(size, size);
+  const a = alb.getContext("2d")!;
+  const h = hgt.getContext("2d")!;
+  const q = rgh.getContext("2d")!;
+  const ia = a.createImageData(size, size);
+  const ih = h.createImageData(size, size);
+  const iq = q.createImageData(size, size);
+  const T = Math.max(24, Math.round(size / 8));
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const fu = u * T;
+      const fv = v * T;
+      const iu = Math.floor(fu);
+      const iv = Math.floor(fv);
+      const cu = Math.abs(fu - iu - 0.5) * 2;
+      const cv = Math.abs(fv - iv - 0.5) * 2;
+      // 2/2 twill: the float steps one thread sideways on every row
+      const over = ((iu + iv) & 3) < 2;
+      const thread = over ? (1 - cv * cv) * (1 - 0.3 * cu * cu) : (1 - cu * cu) * (1 - 0.3 * cv * cv);
+      // quilting: hexagonal pads between stitched channels
+      const hx = u * 4;
+      const hy = v * 4 * 1.1547 + (Math.floor(hx) & 1) * 0.5;
+      const px = Math.abs(hx - Math.floor(hx) - 0.5);
+      const py = Math.abs(hy - Math.floor(hy) - 0.5);
+      const edge = Math.max(px * 1.0, py * 0.9 + px * 0.5);
+      const seam = smooth(0.4, 0.47, edge);
+      const pad = 1 - smooth(0.1, 0.46, edge);
+      const fuzz = n.fbm(u, v, 48, 2) - 0.5;
+      const worn = n.fbm(u, v, 3, 3);
+      const L = 0.42 + thread * 0.3 + fuzz * 0.16 + worn * 0.2 - seam * 0.22 + pad * 0.04;
+      const hv = 0.36 + thread * 0.24 + pad * 0.09 - seam * 0.16 + fuzz * 0.04;
+      const rv = 0.72 + fuzz * 0.12 - worn * 0.12 + seam * 0.12;
+      const i = (y * size + x) * 4;
+      ia.data[i] = ia.data[i + 1] = ia.data[i + 2] = Math.max(0, Math.min(255, L * 255));
+      ih.data[i] = ih.data[i + 1] = ih.data[i + 2] = Math.max(0, Math.min(255, hv * 255));
+      iq.data[i] = iq.data[i + 1] = iq.data[i + 2] = Math.max(0, Math.min(255, rv * 255));
+      ia.data[i + 3] = ih.data[i + 3] = iq.data[i + 3] = 255;
+    }
+  }
+  a.putImageData(ia, 0, 0);
+  h.putImageData(ih, 0, 0);
+  q.putImageData(iq, 0, 0);
+  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 2.6), roughnessMap: canvasTex(rgh) };
+}
+
+/** Moulded polymer: a fine spark-eroded stipple with scuffs polished into it. Tileable. */
+export function makePolymerSet(seed: number, size: number): SurfaceSet {
+  const n = new TileNoise(seed);
+  const hgt = mkCanvas(size, size);
+  const rgh = mkCanvas(size, size);
+  const alb = mkCanvas(size, size);
+  fillNoise(hgt, (u, v) => 0.5 + (n.fbm(u, v, 110, 2) - 0.5) * 0.55 + (n.fbm(u, v, 6, 3) - 0.5) * 0.1);
+  fillNoise(rgh, (u, v) => 0.66 + (n.fbm(u, v, 110, 2) - 0.5) * 0.2 - smooth(0.55, 0.75, n.fbm(u + 0.4, v, 5, 4)) * 0.3);
+  fillNoise(alb, (u, v) => 0.72 + (n.fbm(u, v, 5, 4) - 0.5) * 0.36 + (n.fbm(u, v, 90, 2) - 0.5) * 0.1);
+  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 1.6), roughnessMap: canvasTex(rgh) };
 }
 
 /** Tileable cellular field: [distance to nearest cell centre, closeness to a cell border, cell id]. */
@@ -1526,43 +1752,88 @@ export function makeGunSteelSet(seed: number, size: number): SurfaceSet {
   const alb = mkCanvas(size, size);
   const hgt = mkCanvas(size, size);
   const rgh = mkCanvas(size, size);
-  const worn = (u: number, v: number) => Math.max(0, Math.min(1, (m.fbm(u, v, 4, 4) - 0.56) * 5));
-  fillNoise(alb, (u, v) => 0.5 + (n.fbm(u, v, 64, 2) - 0.5) * 0.06 + (m.fbm(u + 0.3, v, 6, 3) - 0.5) * 0.12 + worn(u, v) * 0.36);
-  fillNoise(rgh, (u, v) => 0.66 + (n.fbm(u, v, 48, 2) - 0.5) * 0.2 - worn(u, v) * 0.36);
-  fillNoise(hgt, (u, v) => 0.5 + (n.fbm(u, v, 96, 2) - 0.5) * 0.1);
   const a = alb.getContext("2d")!;
+  const h = hgt.getContext("2d")!;
   const q = rgh.getContext("2d")!;
-  for (let i = 0; i < 110; i++) {
+  const ia = a.createImageData(size, size);
+  const ih = h.createImageData(size, size);
+  const iq = q.createImageData(size, size);
+  const K = size / 256;
+  // Phosphated steel: a matt grey tooth over faint machining lines, rubbed through to bright
+  // metal in small clustered patches where hands and slings bear on it.
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const tooth = n.fbm(u, v, 120, 2) - 0.5;
+      const mach = n.fbm(u * 0.03, v, 128, 1) - 0.5;
+      const cloud = m.fbm(u + 0.3, v, 5, 3) - 0.5;
+      const worn = smooth(0.64, 0.8, m.fbm(u, v, 9, 3)) * smooth(0.5, 0.68, m.fbm(u + 0.5, v + 0.2, 3, 2));
+      const pit = smooth(0.82, 0.92, n.fbm(u + 0.2, v + 0.7, 60, 2));
+      const L = 0.44 + tooth * 0.07 + mach * 0.05 + cloud * 0.1 + worn * 0.22 - pit * 0.1;
+      const i = (y * size + x) * 4;
+      ia.data[i] = Math.max(0, Math.min(255, L * 0.96 * 255));
+      ia.data[i + 1] = Math.max(0, Math.min(255, L * 0.985 * 255));
+      ia.data[i + 2] = Math.max(0, Math.min(255, L * 1.03 * 255));
+      const hv = 0.5 + tooth * 0.12 + mach * 0.05 - pit * 0.16 - worn * 0.04;
+      ih.data[i] = ih.data[i + 1] = ih.data[i + 2] = Math.max(0, Math.min(255, hv * 255));
+      const rv = 0.68 + tooth * 0.14 + cloud * 0.1 - worn * 0.36 + pit * 0.1;
+      iq.data[i] = iq.data[i + 1] = iq.data[i + 2] = Math.max(0, Math.min(255, rv * 255));
+      ia.data[i + 3] = ih.data[i + 3] = iq.data[i + 3] = 255;
+    }
+  }
+  a.putImageData(ia, 0, 0);
+  h.putImageData(ih, 0, 0);
+  q.putImageData(iq, 0, 0);
+  for (let i = 0; i < 260; i++) {
     const x = r() * size;
     const y = r() * size;
-    const len = (3 + r() * r() * 70) * (size / 256);
+    const len = (3 + r() * r() * 70) * K;
     const ang = (r() - 0.5) * 0.5 + (r() < 0.5 ? 0 : Math.PI / 2);
     for (const [ctx, style] of [
-      [a, `rgba(215,220,228,${0.1 + r() * 0.3})`],
-      [q, "rgba(60,60,60,0.5)"],
+      [a, `rgba(215,220,228,${0.06 + r() * 0.26})`],
+      [q, "rgba(60,60,60,0.45)"],
     ] as const) {
       ctx.strokeStyle = style;
-      ctx.lineWidth = 0.6 + r() * 0.7;
+      ctx.lineWidth = (0.4 + r() * 0.5) * K;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
       ctx.stroke();
     }
   }
-  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 0.8), roughnessMap: canvasTex(rgh) };
+  // dings: a bright crater with a dark lee side
+  for (let i = 0; i < 40; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const rad = (0.8 + r() * 2.2) * K;
+    a.fillStyle = "rgba(10,10,12,0.6)";
+    a.beginPath();
+    a.arc(x + rad * 0.3, y + rad * 0.3, rad, 0, Math.PI * 2);
+    a.fill();
+    a.fillStyle = "rgba(226,230,238,0.8)";
+    a.beginPath();
+    a.arc(x, y, rad * 0.7, 0, Math.PI * 2);
+    a.fill();
+    h.fillStyle = "rgb(60,60,60)";
+    h.beginPath();
+    h.arc(x, y, rad, 0, Math.PI * 2);
+    h.fill();
+  }
+  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 1.0), roughnessMap: canvasTex(rgh) };
 }
 
 /** Moulded weapon polymer: fine pebbled grain with shiny rub marks. */
 export function makeGunPolymerSet(seed: number, size: number): SurfaceSet {
   const n = new TileNoise(seed);
   const m = new TileNoise(seed + 6);
-  const cells = cellField(size, 64, seed + 2);
+  const cells = cellField(size, Math.round(size / 4), seed + 2);
   const alb = mkCanvas(size, size);
   const hgt = mkCanvas(size, size);
   const rgh = mkCanvas(size, size);
   const rub = (u: number, v: number) => Math.max(0, Math.min(1, (m.fbm(u, v, 3, 3) - 0.58) * 6));
   fillNoise(hgt, (u, v) => 0.3 + Math.min(1, cells.edge(u, v) * 3) * 0.5 + (n.fbm(u, v, 60, 2) - 0.5) * 0.2);
-  fillNoise(alb, (u, v) => 0.5 + (m.fbm(u + 0.1, v, 7, 3) - 0.5) * 0.24 + rub(u, v) * 0.2 - (1 - Math.min(1, cells.edge(u, v) * 3)) * 0.12);
+  fillNoise(alb, (u, v) => 0.52 + (m.fbm(u + 0.1, v, 7, 3) - 0.5) * 0.1 + rub(u, v) * 0.16 - (1 - Math.min(1, cells.edge(u, v) * 3)) * 0.12);
   fillNoise(rgh, (u, v) => 0.78 + (n.fbm(u, v, 30, 2) - 0.5) * 0.16 - rub(u, v) * 0.34);
   return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 1.0), roughnessMap: canvasTex(rgh) };
 }

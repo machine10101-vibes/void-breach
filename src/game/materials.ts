@@ -13,6 +13,9 @@ import {
   makeWoodSet,
   makeStorefront,
   makeBrickWall,
+  makePolymerSet,
+  makeWeaveSet,
+  type SurfaceSet,
   FACADE_STYLES,
   normalFromImage,
 } from "./textures";
@@ -41,6 +44,8 @@ export type Materials = {
   rust: THREE.MeshStandardMaterial;
   steel: THREE.MeshStandardMaterial;
   gunmetal: THREE.MeshStandardMaterial;
+  /** 1 on desktop, 0.5 on phones: scales every generated texture. */
+  texScale: number;
   polymer: THREE.MeshStandardMaterial;
   gunSteel: THREE.MeshStandardMaterial;
   gunPolymer: THREE.MeshStandardMaterial;
@@ -203,6 +208,83 @@ function groundShader(mat: THREE.MeshStandardMaterial) {
   mat.customProgramCacheKey = () => "vb-ground-2";
 }
 
+/**
+ * Weathering for anything that has stood in the street since the fall: ash settled on every
+ * upward face, road grime climbing from the ground, and rain streaks down the sides.
+ */
+export function weatherShader(mat: THREE.MeshStandardMaterial, amount = 1) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uWeather = { value: amount };
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vbWp;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvbWp = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        /* glsl */ `#include <common>
+        varying vec3 vbWp;
+        uniform float uWeather;
+        float vbwHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vbwNoise(vec2 p){
+          vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(vbwHash(i), vbwHash(i + vec2(1.0, 0.0)), f.x), mix(vbwHash(i + vec2(0.0, 1.0)), vbwHash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        /* glsl */ `#include <normal_fragment_maps>
+        {
+          vec3 vbWn = inverseTransformDirection(nonPerturbedNormal, viewMatrix);
+          float vbBlot = vbwNoise(vbWp.xz * 2.3) * 0.6 + vbwNoise(vbWp.xz * 9.0 + 3.0) * 0.4;
+          float vbAsh = smoothstep(0.45, 0.92, vbWn.y) * smoothstep(0.2, 0.62, vbBlot) * uWeather;
+          float vbSide = 1.0 - abs(vbWn.y);
+          float vbAlong = dot(vbWp.xz, vec2(vbWn.z, -vbWn.x));
+          float vbRun = smoothstep(0.55, 0.9, vbwNoise(vec2(vbAlong * 9.0, vbWp.y * 0.7))) * vbSide * uWeather;
+          float vbMud = (1.0 - smoothstep(0.02, 0.6, vbWp.y)) * (0.45 + 0.55 * vbwNoise(vec2(vbAlong * 4.0, vbWp.y * 6.0))) * vbSide * uWeather;
+          diffuseColor.rgb *= 1.0 - vbRun * 0.3;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.095, 0.08), vbMud * 0.75);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.3, 0.26), vbAsh * 0.72);
+          float vbDull = max(vbAsh, max(vbMud, vbRun * 0.6));
+          roughnessFactor = mix(roughnessFactor, 0.96, vbDull * 0.85);
+          metalnessFactor *= 1.0 - vbDull * 0.85;
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => "vb-weather";
+  return mat;
+}
+
+/** Shared clock for the Shades' void light. */
+export const shadeTime = { value: 0 };
+
+/**
+ * Shade hide: void light crawls along the fissures, the wet scutes take an oily violet cast at
+ * glancing angles, and a thin teal rim separates the body from a dark street.
+ */
+export function shadeShader(mat: THREE.MeshStandardMaterial, rim = 1) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uVoidT = shadeTime;
+    sh.uniforms.uRim = { value: rim };
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uVoidT;\nuniform float uRim;")
+      .replace(
+        "#include <emissivemap_fragment>",
+        /* glsl */ `#include <emissivemap_fragment>
+        {
+          float vbF = pow(1.0 - saturate(dot(nonPerturbedNormal, normalize(vViewPosition))), 4.0);
+          #ifdef USE_EMISSIVEMAP
+            float vbFlow = 0.58 + 0.42 * sin(vEmissiveMapUv.x * 31.0 + vEmissiveMapUv.y * 23.0 - uVoidT * 2.6);
+            totalEmissiveRadiance *= vbFlow;
+          #endif
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.14, 0.06, 0.2), vbF * 0.4 * uRim);
+          totalEmissiveRadiance += vec3(0.03, 0.36, 0.42) * vbF * 0.3 * uRim;
+        }`,
+      );
+  };
+  mat.customProgramCacheKey = () => "vb-shade-2";
+  return mat;
+}
+
 export function makeMaterials(src: SourceImages, texScale: number): Materials {
   const S = (n: number) => Math.max(128, Math.round(n * texScale));
   const groundMap = photo(src.ground, 0.22);
@@ -314,19 +396,32 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     metalness: 0.85,
     roughnessMap: armorSet.roughnessMap,
   });
-  const polymer = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.72, metalness: 0.08 });
-  const gunSteelSet = makeGunSteelSet(61, S(256));
+  const tiled = (set: SurfaceSet, n: number) => {
+    for (const t of [set.map, set.normalMap, set.roughnessMap]) t?.repeat.set(n, n);
+    return set;
+  };
+  const polySet = tiled(makePolymerSet(31, S(256)), 2);
+  const polymer = new THREE.MeshStandardMaterial({
+    color: 0x24262b,
+    map: polySet.map,
+    normalMap: polySet.normalMap,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughnessMap: polySet.roughnessMap,
+    roughness: 1,
+    metalness: 0.08,
+  });
+  const gunSteelSet = makeGunSteelSet(61, S(512));
   const gunSteel = new THREE.MeshStandardMaterial({
     color: 0x8b9098,
     map: gunSteelSet.map,
     normalMap: gunSteelSet.normalMap,
-    normalScale: new THREE.Vector2(0.3, 0.3),
+    normalScale: new THREE.Vector2(0.45, 0.45),
     roughnessMap: gunSteelSet.roughnessMap,
     roughness: 1,
     metalness: 0.82,
     envMapIntensity: 1.4,
   });
-  const gunPolySet = makeGunPolymerSet(67, S(256));
+  const gunPolySet = makeGunPolymerSet(67, S(512));
   const gunPolymer = new THREE.MeshStandardMaterial({
     color: 0x4a4b4f,
     map: gunPolySet.map,
@@ -335,7 +430,7 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     roughness: 1,
     metalness: 0.04,
   });
-  const woodSet = makeWoodSet(71, S(256));
+  const woodSet = makeWoodSet(71, S(512));
   const gunWood = new THREE.MeshStandardMaterial({
     color: 0x9a5a32,
     map: woodSet.map,
@@ -359,17 +454,23 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     envMapIntensity: 1.35,
   });
   const armorTrim = new THREE.MeshStandardMaterial({
-    color: 0x2a2d33,
-    roughness: 0.45,
-    metalness: 0.7,
+    color: 0x41454d,
+    map: armorSet.map,
+    normalMap: armorSet.normalMap,
+    normalScale: new THREE.Vector2(0.6, 0.6),
+    roughness: 0.5,
+    metalness: 0.72,
     roughnessMap: armorSet.roughnessMap,
   });
+  const weaveSet = tiled(makeWeaveSet(29, S(256)), 6);
   const undersuit = new THREE.MeshStandardMaterial({
-    color: 0x1d1f24,
-    roughness: 0.82,
-    metalness: 0.12,
-    normalMap: makeCorrugated(S(128), 10).normalMap,
-    normalScale: new THREE.Vector2(0.7, 0.7),
+    color: 0x484d58,
+    map: weaveSet.map,
+    normalMap: weaveSet.normalMap,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: weaveSet.roughnessMap,
+    roughness: 1,
+    metalness: 0.1,
   });
   const accent = new THREE.MeshStandardMaterial({
     color: 0xc8520a,
@@ -393,6 +494,7 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     metalness: 0.3,
     envMapIntensity: 1.5,
   });
+  shadeShader(shade);
   const chitinSet = makeChitinSet(47, S(512));
   const shadePlate = new THREE.MeshStandardMaterial({
     color: 0x6d6a72,
@@ -404,7 +506,8 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     metalness: 0.35,
     envMapIntensity: 1.3,
   });
-  const boneSet = makeBoneSet(53, S(256));
+  shadeShader(shadePlate, 0.7);
+  const boneSet = makeBoneSet(53, S(512));
   const shadeBone = new THREE.MeshStandardMaterial({
     color: 0xd9cfb4,
     map: boneSet.map,
@@ -423,6 +526,8 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     metalness: 0.45,
   });
   container.userData.uvScale = 0.5;
+  weatherShader(container);
+  weatherShader(concrete, 0.8);
 
   const hazardTex = makeHazardStripes(S(128));
   const hazard = new THREE.MeshStandardMaterial({ map: hazardTex, roughness: 0.7, metalness: 0.25 });
@@ -450,6 +555,7 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     gunPolymer,
     gunWood,
     gunDark,
+    texScale,
     armor,
     armorTrim,
     undersuit,
@@ -484,8 +590,8 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
       opacity: 0.72,
       envMapIntensity: 1.6,
     }),
-    carPaint: [0x6f1f17, 0x2b3a4a, 0x8c8a82, 0x3d4a2e].map(
-      (c) =>
+    carPaint: [0x6f1f17, 0x2b3a4a, 0x8c8a82, 0x3d4a2e].map((c) =>
+      weatherShader(
         new THREE.MeshStandardMaterial({
           color: c,
           roughness: 0.46,
@@ -494,6 +600,7 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
           normalMap: armorSet.normalMap,
           normalScale: new THREE.Vector2(0.12, 0.12),
         }),
+      ),
     ),
     burnt: new THREE.MeshStandardMaterial({
       color: 0x1d1814,

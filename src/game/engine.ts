@@ -25,7 +25,7 @@ import {
   createSpawnRift,
 } from "./fx";
 import { buildLevel } from "./level";
-import { makeMaterials, type Materials } from "./materials";
+import { shadeTime, makeMaterials, type Materials } from "./materials";
 import { ParticleField } from "./particles";
 import { loadSave, recordRun, writeSave, type SaveData } from "./save";
 import { FOG_COLOR, SUN_DIR, createEnvironment, createSky } from "./sky";
@@ -371,7 +371,9 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
   const muzzleLight = new THREE.PointLight(0xffb060, 0, 12, 2);
   const overLight = new THREE.PointLight(0xff6a12, 0, 7, 2);
   const blastLight = new THREE.PointLight(0xff8a3a, 0, 22, 2);
-  scene.add(muzzleLight, overLight, blastLight);
+  // a cool fill riding with the camera so the suit never drops to a silhouette
+  const heroLight = new THREE.PointLight(0xc4d6ff, 3, 9, 2);
+  scene.add(muzzleLight, overLight, blastLight, heroLight);
 
   const sky = createSky();
   sky.mesh.scale.setScalar(400);
@@ -1931,6 +1933,8 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
     const ang = now * 0.0014;
     drone.position.set(px + Math.cos(ang) * 0.35 - r.x * 0.85, py + 2.2 + Math.sin(now * 0.003) * 0.08, pz + Math.sin(ang) * 0.35 - r.z * 0.85);
     drone.rotation.set(ang * 2, ang * 3, 0);
+    shadeTime.value = (now * 0.001) % 1000;
+    heroLight.position.set(camera.position.x, camera.position.y + 0.8, camera.position.z);
     overLight.position.set(px, py + 1.4, pz);
     overLight.intensity = overdriveT > 0 ? 26 : 0;
     mat.visor.emissiveIntensity = overdriveT > 0 ? 7 : 3.2;

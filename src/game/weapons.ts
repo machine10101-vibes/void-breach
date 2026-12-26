@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { G, add, bakeBones, bone, flat } from "./build";
 import type { Materials } from "./materials";
+import { makeLabel } from "./textures";
 import type { WeaponId } from "./types";
 
 export type GunModel = {
@@ -36,6 +37,29 @@ function prof(key: string, pts: P2[], width: number, bevel = 0.003, holes: P2[][
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 7, uv.getY(i) * 7);
   profiles.set(key, g);
   return g;
+}
+
+/** Roll-marks struck into the side of a receiver. `x` is the face it sits on; its sign picks the side. */
+function rollmark(g: THREE.Object3D, text: string, x: number, y: number, z: number, w: number, h: number) {
+  const px = 512;
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshStandardMaterial({
+      map: makeLabel(text, "#c4c8cf", null, px, Math.max(16, Math.round((px * h) / w))),
+      transparent: true,
+      opacity: 0.62,
+      roughness: 0.4,
+      metalness: 0.6,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    }),
+  );
+  m.position.set(x + Math.sign(x) * 0.0006, y, z);
+  m.rotation.y = Math.sign(x) * HP;
+  m.userData.keep = true;
+  m.castShadow = false;
+  g.add(m);
 }
 
 /** Round part lying along the barrel axis, front radius first. */
@@ -85,6 +109,10 @@ function rifle(mat: Materials): GunModel {
   add(prof("ar-lo", [[-0.19, 0.002], [0.165, 0.002], [0.16, -0.066], [0.05, -0.08], [0.04, -0.036], [-0.045, -0.036], [-0.06, -0.046], [-0.13, -0.046], [-0.19, -0.028]], 0.046, 0.004), MS, g);
   add(G.box(0.051, 0.002, 0.34), D, g, 0, 0.001, -0.01);
   rail(g, MS, -0.15, 0.47, 0.057);
+  rollmark(g, "VANGUARD ARX-7", 0.025, 0.04, 0.11, 0.07, 0.01);
+  rollmark(g, "CAL 5.56  SN 07-4471", 0.025, 0.027, 0.11, 0.07, 0.007);
+  rollmark(g, "ARX-7", -0.025, 0.04, -0.09, 0.034, 0.01);
+  rollmark(g, "SAFE  SEMI  AUTO", -0.023, -0.014, -0.1, 0.05, 0.006);
   // right side: ejection port with the bolt carrier showing, open dust cover, brass deflector
   add(G.box(0.002, 0.022, 0.075), D, g, -0.0255, 0.03, 0.05);
   add(G.box(0.002, 0.015, 0.052), ST, g, -0.0262, 0.031, 0.042);
@@ -193,6 +221,9 @@ function shotgun(mat: Materials): GunModel {
   const ST = mat.steel;
   const BY = 0.024;
   add(prof("sg-rc", [[-0.17, 0.03], [-0.15, 0.05], [0.15, 0.05], [0.15, -0.045], [0.02, -0.05], [-0.07, -0.05], [-0.11, -0.03], [-0.17, -0.012]], 0.05, 0.005), MS, g);
+  rollmark(g, "SPARTAN 12G", 0.025, 0.03, -0.085, 0.06, 0.011);
+  rollmark(g, "12 GA  76 MM  SN 12-0933", 0.025, 0.016, -0.085, 0.07, 0.007);
+  rollmark(g, "SPARTAN 12G", -0.025, -0.03, -0.02, 0.06, 0.011);
   // barrel over the magazine tube, tied together by a clamp
   add(G.lathe("sg-barrel", [[0.0185, 0], [0.0185, 0.55], [0.021, 0.552], [0.021, 0.575]], 14), MS, g, 0, BY, 0.15, HP);
   tube(g, D, 0.0155, 0.0155, 0.7252, 0.727, BY, 0, 12);
@@ -271,6 +302,9 @@ function smg(mat: Materials): GunModel {
   const ST = mat.steel;
   const BY = 0.018;
   add(prof("smg-up", [[-0.17, 0.002], [-0.17, 0.04], [-0.155, 0.05], [0.2, 0.05], [0.2, -0.014], [-0.15, -0.014]], 0.046, 0.004), MS, g);
+  rollmark(g, "CINDER SMG-9", 0.023, 0.04, -0.105, 0.06, 0.009);
+  rollmark(g, "9 MM  SN 09-2278", 0.023, 0.028, -0.105, 0.055, 0.006);
+  rollmark(g, "CINDER SMG-9", -0.023, 0.04, -0.105, 0.06, 0.009);
   add(
     prof("smg-lo", [[-0.13, -0.012], [0.135, -0.012], [0.135, -0.078], [0.05, -0.078], [0.045, -0.046], [-0.035, -0.046], [-0.05, -0.075], [-0.06, -0.165], [-0.105, -0.16], [-0.1, -0.09], [-0.115, -0.045], [-0.13, -0.03]], 0.04, 0.005),
     PO, g,
