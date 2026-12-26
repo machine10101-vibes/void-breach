@@ -162,13 +162,275 @@ export const FACADE_TILE_W = FACADE_BAYS * BAY_W;
 export const FACADE_TILE_H = FACADE_FLOORS * FLOOR_H;
 export const GROUND_FLOOR_H = 4;
 
+export type FacadeKind = "stucco" | "brick" | "panel";
 export type FacadeStyle = {
   seed: number;
+  kind: FacadeKind;
   tint: string;
   frame: string;
   lit: number;
-  band: boolean;
+  /** Window opening inside one bay × floor cell: [x0, x1, y0, y1] as fractions, y measured up from the floor line. */
+  win: [number, number, number, number];
+  /** How far the glass sits behind the wall face, metres. */
+  depth: number;
 };
+
+export const FACADE_STYLES: FacadeStyle[] = [
+  { seed: 11, kind: "stucco", tint: "#b3a797", frame: "#2b2925", lit: 0.13, win: [0.22, 0.78, 0.25, 0.77], depth: 0.2 },
+  { seed: 23, kind: "brick", tint: "#9a5c42", frame: "#1b1917", lit: 0.1, win: [0.27, 0.73, 0.2, 0.8], depth: 0.24 },
+  { seed: 37, kind: "panel", tint: "#7f8a93", frame: "#30343a", lit: 0.16, win: [0.1, 0.9, 0.3, 0.8], depth: 0.3 },
+];
+
+/** Shopfront opening inside one ground-floor bay: [x0, x1, top] as fractions, top measured up from the pavement. */
+export const SHOP_OPEN: [number, number, number] = [0.08, 0.92, 0.74];
+
+type Ctx = CanvasRenderingContext2D;
+const hexRgb = (hex: string): [number, number, number] => {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+const rgb = (r: number, g: number, b: number) =>
+  `rgb(${Math.max(0, Math.min(255, r)) | 0},${Math.max(0, Math.min(255, g)) | 0},${Math.max(0, Math.min(255, b)) | 0})`;
+const grey = (v: number) => rgb(v, v, v);
+
+/** Running-bond brickwork with per-brick colour drift. `h` receives the matching height field. */
+function drawBricks(a: Ctx, h: Ctx | null, x0: number, y0: number, w: number, hh: number, course: number, len: number, base: [number, number, number], r: Rng) {
+  a.fillStyle = rgb(base[0] * 0.5 + 34, base[1] * 0.5 + 34, base[2] * 0.5 + 34);
+  a.fillRect(x0, y0, w, hh);
+  if (h) {
+    h.fillStyle = grey(92);
+    h.fillRect(x0, y0, w, hh);
+  }
+  const gap = Math.max(0.8, course * 0.17);
+  let row = 0;
+  for (let y = y0; y < y0 + hh - 0.01; y += course, row++) {
+    const off = row % 2 ? len / 2 : 0;
+    for (let x = x0 - off; x < x0 + w; x += len) {
+      const k = 0.7 + r() * 0.46 - (r() < 0.07 ? 0.3 : 0);
+      const warm = (r() - 0.5) * 22;
+      const bx = Math.max(x0, x + gap / 2);
+      const bwid = Math.min(x0 + w, x + len - gap / 2) - bx;
+      if (bwid <= 0) continue;
+      a.fillStyle = rgb(base[0] * k + warm, base[1] * k, base[2] * k - warm * 0.5);
+      a.fillRect(bx, y + gap / 2, bwid, course - gap);
+      if (h) {
+        h.fillStyle = grey(168 + r() * 56);
+        h.fillRect(bx, y + gap / 2, bwid, course - gap);
+      }
+    }
+  }
+}
+
+/** Photo grain laid over a painted base so flat fills pick up real pitting and staining. */
+function grain(a: Ctx, img: Img | null, W: number, H: number, alpha: number) {
+  if (!img) return;
+  a.save();
+  a.globalAlpha = alpha;
+  a.globalCompositeOperation = "overlay";
+  const s = Math.min(H, W);
+  for (let x = 0; x < W; x += s) for (let y = 0; y < H; y += s) a.drawImage(img, x, y, s, s);
+  a.restore();
+}
+
+function streak(a: Ctx, x: number, y: number, w: number, len: number, col: string, alpha: number) {
+  const g = a.createLinearGradient(0, y, 0, y + len);
+  g.addColorStop(0, col.replace("A", String(alpha)));
+  g.addColorStop(1, col.replace("A", "0"));
+  a.fillStyle = g;
+  a.fillRect(x, y, w, len);
+}
+
+/** One glazed opening: frame, sashes, glass, and whatever is going on behind it. */
+function paintWindow(a: Ctx, h: Ctx, e: Ctx, q: Ctx, x: number, y: number, w: number, hh: number, st: FacadeStyle, r: Rng, scale: number) {
+  const roll = r();
+  const lit = roll < st.lit;
+  const cold = lit && r() < 0.22;
+  const boarded = !lit && roll > 0.88;
+  const broken = !lit && !boarded && roll > 0.64;
+  const fr = Math.max(2, 6.5 * scale);
+  a.fillStyle = st.frame;
+  a.fillRect(x, y, w, hh);
+  h.fillStyle = grey(150);
+  h.fillRect(x, y, w, hh);
+  q.fillStyle = "rgb(0,140,0)";
+  q.fillRect(x, y, w, hh);
+  e.fillStyle = "#000";
+  e.fillRect(x, y, w, hh);
+  const gx = x + fr;
+  const gy = y + fr;
+  const gw = w - fr * 2;
+  const gh = hh - fr * 2;
+  h.fillStyle = grey(96);
+  h.fillRect(gx, gy, gw, gh);
+
+  if (boarded) {
+    const planks = 5 + Math.floor(r() * 2);
+    const open = r() < 0.4 ? 1 : 0;
+    a.fillStyle = "#050607";
+    a.fillRect(gx, gy, gw, gh);
+    for (let i = open; i < planks; i++) {
+      const py = gy + (i * gh) / planks;
+      const shade = 60 + r() * 44;
+      const skew = (r() - 0.5) * 3 * scale;
+      a.fillStyle = rgb(shade + 24, shade + 8, shade - 12);
+      a.fillRect(gx - fr * 0.6, py + 1 + skew, gw + fr * 1.2, gh / planks - 2);
+      a.fillStyle = "rgba(0,0,0,0.22)";
+      for (let k = 0; k < 4; k++) a.fillRect(gx + r() * gw * 0.8, py + 1 + skew + r() * (gh / planks - 3), gw * (0.1 + r() * 0.3), 1);
+      a.fillStyle = "rgba(20,18,16,0.8)";
+      for (const nx of [0.06, 0.94]) a.fillRect(gx + gw * nx - scale, py + gh / planks / 2 + skew - scale, 2 * scale, 2 * scale);
+      h.fillStyle = grey(180 + r() * 40);
+      h.fillRect(gx - fr * 0.6, py + 1 + skew, gw + fr * 1.2, gh / planks - 2);
+    }
+    q.fillStyle = "rgb(0,228,0)";
+    q.fillRect(gx, gy, gw, gh);
+    return;
+  }
+
+  const g = a.createLinearGradient(gx, gy, gx + gw * 0.4, gy + gh);
+  g.addColorStop(0, "#0a1015");
+  g.addColorStop(0.55, "#1a252e");
+  g.addColorStop(1, "#070a0d");
+  a.fillStyle = g;
+  a.fillRect(gx, gy, gw, gh);
+  q.fillStyle = "rgb(0,34,0)";
+  q.fillRect(gx, gy, gw, gh);
+  if (!lit && r() < 0.5) {
+    // drawn curtains or a blind, barely visible in the dark room
+    a.fillStyle = `rgba(${150 + r() * 60},${140 + r() * 50},${120 + r() * 40},0.16)`;
+    if (r() < 0.5) a.fillRect(gx, gy, gw, gh * (0.3 + r() * 0.6));
+    else {
+      const cw = gw * (0.18 + r() * 0.2);
+      a.fillRect(gx, gy, cw, gh);
+      a.fillRect(gx + gw - cw, gy, cw, gh);
+    }
+  }
+  // sky caught in the glass
+  a.fillStyle = "rgba(190,130,90,0.11)";
+  for (const [p0, p1] of [
+    [0.08, 0.3],
+    [0.42, 0.52],
+  ]) {
+    a.beginPath();
+    a.moveTo(gx + gw * p0, gy + gh);
+    a.lineTo(gx + gw * (p0 + 0.3), gy);
+    a.lineTo(gx + gw * (p1 + 0.3), gy);
+    a.lineTo(gx + gw * p1, gy + gh);
+    a.fill();
+  }
+  if (lit) {
+    const c1 = cold ? [96, 232, 222] : [255, 186, 104];
+    const c2 = cold ? [16, 78, 86] : [128, 52, 14];
+    e.save();
+    e.beginPath();
+    e.rect(gx, gy, gw, gh);
+    e.clip();
+    const lg = e.createLinearGradient(0, gy, 0, gy + gh);
+    lg.addColorStop(0, rgb(c1[0] * 0.78, c1[1] * 0.78, c1[2] * 0.78));
+    lg.addColorStop(1, rgb(c2[0], c2[1], c2[2]));
+    e.fillStyle = lg;
+    e.fillRect(gx, gy, gw, gh);
+    // the lamp itself
+    const lx = gx + gw * (0.25 + r() * 0.5);
+    const ly = gy + gh * (0.05 + r() * 0.2);
+    const rg = e.createRadialGradient(lx, ly, 0, lx, ly, gh * 0.55);
+    rg.addColorStop(0, rgb(c1[0] + 30, c1[1] + 40, c1[2] + 60));
+    rg.addColorStop(1, "rgba(0,0,0,0)");
+    e.fillStyle = rg;
+    e.fillRect(gx, gy, gw, gh);
+    // room: a doorway or wardrobe on the back wall, a shelf, something on the sill
+    e.fillStyle = "rgba(0,0,0,0.42)";
+    if (r() < 0.7) e.fillRect(gx + gw * r() * 0.6, gy + gh * 0.28, gw * (0.16 + r() * 0.16), gh);
+    if (r() < 0.6) {
+      const sy = gy + gh * (0.34 + r() * 0.2);
+      e.fillRect(gx + gw * 0.1, sy, gw * 0.8, Math.max(1, 2 * scale));
+      for (let k = 0; k < 6; k++) e.fillRect(gx + gw * (0.12 + r() * 0.7), sy - gh * (0.04 + r() * 0.07), gw * (0.03 + r() * 0.05), gh * 0.11);
+    }
+    e.fillStyle = "rgba(0,0,0,0.8)";
+    if (r() < 0.55) e.fillRect(gx + r() * gw * 0.7, gy + gh * (0.72 + r() * 0.12), gw * (0.1 + r() * 0.25), gh * 0.3);
+    // dressing
+    const dress = r();
+    if (dress < 0.42) {
+      const cover = 0.25 + r() * 0.75;
+      const slats = Math.max(4, Math.round((gh * cover) / (3.2 * scale)));
+      e.fillStyle = "rgba(0,0,0,0.5)";
+      for (let i = 0; i < slats; i++) e.fillRect(gx, gy + (i / slats) * gh * cover, gw, (gh * cover) / slats / 2);
+    } else if (dress < 0.8) {
+      for (const side of [0, 1]) {
+        const cw = gw * (0.12 + r() * 0.24);
+        const cx0 = side ? gx + gw - cw : gx;
+        e.fillStyle = "rgba(0,0,0,0.42)";
+        e.fillRect(cx0, gy, cw, gh);
+        e.fillStyle = "rgba(0,0,0,0.3)";
+        for (let k = 0; k < 5; k++) e.fillRect(cx0 + (k + 0.3) * (cw / 5), gy, Math.max(1, cw / 14), gh);
+      }
+    }
+    e.restore();
+    a.fillStyle = cold ? "rgba(60,200,190,0.5)" : "rgba(230,140,60,0.5)";
+    a.fillRect(gx, gy, gw, gh);
+  }
+  if (broken) {
+    const cx = gx + gw * (0.3 + r() * 0.4);
+    const cy = gy + gh * (0.3 + r() * 0.4);
+    const n = 11;
+    const pts: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const ang = (i / n) * Math.PI * 2;
+      const rad = (i % 2 ? 0.18 : 0.5) * (0.6 + r() * 0.8) * Math.min(gw, gh);
+      pts.push([Math.max(gx, Math.min(gx + gw, cx + Math.cos(ang) * rad)), Math.max(gy, Math.min(gy + gh, cy + Math.sin(ang) * rad))]);
+    }
+    a.fillStyle = "#020304";
+    a.beginPath();
+    pts.forEach(([px, py], i) => (i ? a.lineTo(px, py) : a.moveTo(px, py)));
+    a.fill();
+    q.fillStyle = "rgb(0,240,0)";
+    q.beginPath();
+    pts.forEach(([px, py], i) => (i ? q.lineTo(px, py) : q.moveTo(px, py)));
+    q.fill();
+    // cracks running out from the hole
+    a.strokeStyle = "rgba(190,210,220,0.34)";
+    a.lineWidth = Math.max(0.8, 1.1 * scale);
+    for (let i = 0; i < n; i += 2) {
+      a.beginPath();
+      a.moveTo(pts[i][0], pts[i][1]);
+      a.lineTo(Math.max(gx, Math.min(gx + gw, pts[i][0] + (pts[i][0] - cx) * 0.7)), Math.max(gy, Math.min(gy + gh, pts[i][1] + (pts[i][1] - cy) * 0.7)));
+      a.stroke();
+    }
+  }
+  // sashes
+  const mull = Math.max(1.5, 3.6 * scale);
+  const bars: [number, number, number, number][] = [];
+  if (st.kind === "brick") {
+    bars.push([gx, gy + gh * 0.5 - mull * 0.7, gw, mull * 1.4]);
+    bars.push([gx + gw / 2 - mull / 2, gy, mull, gh * 0.5]);
+  } else if (st.kind === "stucco") {
+    bars.push([gx + gw / 2 - mull / 2, gy, mull, gh]);
+    bars.push([gx, gy + gh * 0.3, gw, mull]);
+  } else {
+    for (const p of [0.25, 0.5, 0.75]) bars.push([gx + gw * p - mull / 2, gy, mull, gh]);
+    bars.push([gx, gy + gh * 0.72, gw, mull]);
+  }
+  for (const [bx, by, bwid, bh] of bars) {
+    a.fillStyle = st.frame;
+    a.fillRect(bx, by, bwid, bh);
+    h.fillStyle = grey(150);
+    h.fillRect(bx, by, bwid, bh);
+    e.fillStyle = "#000";
+    e.fillRect(bx, by, bwid, bh);
+    q.fillStyle = "rgb(0,140,0)";
+    q.fillRect(bx, by, bwid, bh);
+  }
+  // the head of the opening throws a shadow down the glass; dirt gathers on the bottom rail
+  const sh = a.createLinearGradient(0, y, 0, y + hh * 0.22);
+  sh.addColorStop(0, "rgba(0,0,0,0.6)");
+  sh.addColorStop(1, "rgba(0,0,0,0)");
+  a.fillStyle = sh;
+  a.fillRect(x, y, w, hh * 0.22);
+  const dg = a.createLinearGradient(0, gy + gh * 0.8, 0, gy + gh);
+  dg.addColorStop(0, "rgba(70,58,44,0)");
+  dg.addColorStop(1, "rgba(70,58,44,0.3)");
+  a.fillStyle = dg;
+  a.fillRect(gx, gy + gh * 0.8, gw, gh * 0.2);
+}
 
 export function makeFacade(style: FacadeStyle, wallImg: Img | null, scale: number): SurfaceSet {
   const W = Math.round(2048 * scale);
@@ -176,6 +438,7 @@ export function makeFacade(style: FacadeStyle, wallImg: Img | null, scale: numbe
   const r = rng(style.seed);
   const bw = W / FACADE_BAYS;
   const fh = Hh / FACADE_FLOORS;
+  const tint = hexRgb(style.tint);
 
   const alb = mkCanvas(W, Hh);
   const a = alb.getContext("2d")!;
@@ -187,211 +450,270 @@ export function makeFacade(style: FacadeStyle, wallImg: Img | null, scale: numbe
   const q = rgh.getContext("2d")!;
   q.scale(0.5, 0.5);
 
-  // base wall
-  if (wallImg) {
-    for (let x = 0; x < W; x += Hh) a.drawImage(wallImg, x, 0, Hh, Hh);
-    h.filter = "grayscale(1) contrast(0.5) brightness(0.92)";
-    for (let x = 0; x < W; x += Hh) h.drawImage(wallImg, x, 0, Hh, Hh);
-    h.filter = "none";
-  } else {
-    a.fillStyle = "#77716a";
-    a.fillRect(0, 0, W, Hh);
-    h.fillStyle = "#808080";
-    h.fillRect(0, 0, W, Hh);
-  }
-  a.globalCompositeOperation = "multiply";
-  a.fillStyle = style.tint;
-  a.fillRect(0, 0, W, Hh);
-  a.globalCompositeOperation = "source-over";
   e.fillStyle = "#000";
   e.fillRect(0, 0, W, Hh);
-  q.fillStyle = "rgb(0,235,0)";
+  q.fillStyle = "rgb(0,236,0)";
   q.fillRect(0, 0, W, Hh);
 
-  // floor slabs + bay seams
-  for (let f = 0; f < FACADE_FLOORS; f++) {
-    const y = f * fh;
-    if (style.band) {
-      a.fillStyle = "rgba(20,18,16,0.38)";
-      a.fillRect(0, y, W, fh * 0.1);
-      h.fillStyle = "rgba(210,210,210,0.9)";
-      h.fillRect(0, y, W, fh * 0.1);
+  const [wx0f, wx1f, wy0f, wy1f] = style.win;
+  const wx0 = bw * wx0f;
+  const ww = bw * (wx1f - wx0f);
+  const wy0 = fh * (1 - wy1f);
+  const wh = fh * (wy1f - wy0f);
+  const course = fh / 40;
+
+  // --- the wall itself ---
+  if (style.kind === "brick") {
+    drawBricks(a, h, 0, 0, W, Hh, course, bw / 13, tint, r);
+    grain(a, wallImg, W, Hh, 0.5);
+    for (let f = 0; f < FACADE_FLOORS; f++) {
+      // stone string course on each floor line
+      const y = f * fh;
+      a.fillStyle = "#8b8378";
+      a.fillRect(0, y, W, course * 2);
       a.fillStyle = "rgba(0,0,0,0.35)";
-      a.fillRect(0, y + fh * 0.1, W, 3 * scale);
-    } else {
+      a.fillRect(0, y + course * 2, W, Math.max(1, 2 * scale));
+      for (let x = 0; x < W; x += bw / 2.5) a.fillRect(x + r() * 6 * scale, y, Math.max(1, 1.5 * scale), course * 2);
+      h.fillStyle = grey(235);
+      h.fillRect(0, y, W, course * 2);
+      for (let b = 0; b < FACADE_BAYS; b++) {
+        // soldier-course lintel over each opening
+        const lx = b * bw + wx0 - course * 2;
+        const ly = y + wy0 - course * 2.6;
+        const n = Math.ceil((ww + course * 4) / course);
+        for (let i = 0; i < n; i++) {
+          const k = 0.62 + r() * 0.34;
+          a.fillStyle = rgb(tint[0] * k, tint[1] * k, tint[2] * k);
+          a.fillRect(lx + i * course + 0.5, ly, course - 1, course * 2.6 - 1);
+          h.fillStyle = grey(205 + r() * 40);
+          h.fillRect(lx + i * course + 0.5, ly, course - 1, course * 2.6 - 1);
+        }
+      }
+    }
+  } else if (style.kind === "stucco") {
+    a.fillStyle = style.tint;
+    a.fillRect(0, 0, W, Hh);
+    h.fillStyle = grey(150);
+    h.fillRect(0, 0, W, Hh);
+    if (wallImg) {
+      a.save();
+      a.globalCompositeOperation = "multiply";
+      a.globalAlpha = 0.7;
+      for (let x = 0; x < W; x += Hh) a.drawImage(wallImg, x, 0, Hh, Hh);
+      a.restore();
+      a.fillStyle = "rgba(190,178,160,0.3)";
+      a.fillRect(0, 0, W, Hh);
+      h.save();
+      h.globalAlpha = 0.28;
+      h.filter = "grayscale(1)";
+      for (let x = 0; x < W; x += Hh) h.drawImage(wallImg, x, 0, Hh, Hh);
+      h.restore();
+    }
+    // render has fallen away in places, showing the brick behind
+    for (let i = 0; i < 9; i++) {
+      const px = r() * W;
+      const py = r() * Hh;
+      const rad = (26 + r() * 70) * scale;
+      const path = () => {
+        a.beginPath();
+        h.beginPath();
+        for (let k = 0; k < 12; k++) {
+          const ang = (k / 12) * Math.PI * 2;
+          const rr = rad * (0.55 + r() * 0.6);
+          const vx = px + Math.cos(ang) * rr * 1.5;
+          const vy = py + Math.sin(ang) * rr;
+          if (k) {
+            a.lineTo(vx, vy);
+            h.lineTo(vx, vy);
+          } else {
+            a.moveTo(vx, vy);
+            h.moveTo(vx, vy);
+          }
+        }
+        a.closePath();
+        h.closePath();
+      };
+      a.save();
+      h.save();
+      path();
+      a.clip();
+      h.clip();
+      drawBricks(a, h, px - rad * 2, Math.floor((py - rad * 1.3) / course) * course, rad * 4, rad * 2.6, course, bw / 13, [132, 78, 58], r);
+      a.fillStyle = "rgba(0,0,0,0.22)";
+      a.fillRect(px - rad * 2, py - rad * 1.3, rad * 4, rad * 2.6);
+      h.fillStyle = "rgba(0,0,0,0.5)";
+      h.fillRect(px - rad * 2, py - rad * 1.3, rad * 4, rad * 2.6);
+      a.restore();
+      h.restore();
+    }
+    // hairline cracks
+    a.strokeStyle = "rgba(18,14,10,0.6)";
+    h.strokeStyle = grey(40);
+    a.lineWidth = h.lineWidth = Math.max(0.8, 1.2 * scale);
+    for (let i = 0; i < 16; i++) {
+      let px = r() * W;
+      let py = r() * Hh;
+      a.beginPath();
+      h.beginPath();
+      a.moveTo(px, py);
+      h.moveTo(px, py);
+      for (let k = 0; k < 9; k++) {
+        px += (r() - 0.5) * 26 * scale;
+        py += (4 + r() * 22) * scale;
+        a.lineTo(px, py);
+        h.lineTo(px, py);
+      }
+      a.stroke();
+      h.stroke();
+    }
+    for (let f = 0; f < FACADE_FLOORS; f++) {
+      const y = f * fh;
+      a.fillStyle = "rgba(24,21,18,0.34)";
+      a.fillRect(0, y, W, fh * 0.085);
+      h.fillStyle = grey(232);
+      h.fillRect(0, y, W, fh * 0.085);
       a.fillStyle = "rgba(0,0,0,0.4)";
-      a.fillRect(0, y, W, 3 * scale);
-      h.fillStyle = "rgba(40,40,40,0.9)";
-      h.fillRect(0, y, W, 4 * scale);
+      a.fillRect(0, y + fh * 0.085, W, 3 * scale);
+    }
+  } else {
+    // precast panels: one per bay and floor, with open joints and form-tie holes
+    a.fillStyle = style.tint;
+    a.fillRect(0, 0, W, Hh);
+    h.fillStyle = grey(170);
+    h.fillRect(0, 0, W, Hh);
+    for (let f = 0; f < FACADE_FLOORS; f++)
+      for (let b = 0; b < FACADE_BAYS; b++) {
+        const k = 0.86 + r() * 0.22;
+        a.fillStyle = rgb(tint[0] * k, tint[1] * k, tint[2] * k);
+        a.fillRect(b * bw, f * fh, bw, fh);
+        // spandrel under the glazing reads a shade darker
+        a.fillStyle = "rgba(20,24,28,0.22)";
+        a.fillRect(b * bw + wx0, f * fh + wy0 + wh, ww, fh - wy0 - wh);
+      }
+    grain(a, wallImg, W, Hh, 0.42);
+    const jw = Math.max(2, 4 * scale);
+    for (let f = 0; f < FACADE_FLOORS; f++) {
+      a.fillStyle = "rgba(4,5,6,0.8)";
+      a.fillRect(0, f * fh, W, jw);
+      h.fillStyle = grey(30);
+      h.fillRect(0, f * fh, W, jw);
+    }
+    for (let b = 0; b < FACADE_BAYS; b++) {
+      a.fillStyle = "rgba(4,5,6,0.8)";
+      a.fillRect(b * bw, 0, jw, Hh);
+      h.fillStyle = grey(30);
+      h.fillRect(b * bw, 0, jw, Hh);
+      for (let f = 0; f < FACADE_FLOORS; f++)
+        for (const [tx, ty] of [
+          [0.04, 0.08],
+          [0.96, 0.08],
+          [0.04, 0.92],
+          [0.96, 0.92],
+          [0.5, 0.1],
+          [0.5, 0.92],
+        ]) {
+          a.fillStyle = "rgba(0,0,0,0.6)";
+          a.beginPath();
+          a.arc(b * bw + bw * tx + jw / 2, f * fh + fh * ty, 2.6 * scale, 0, Math.PI * 2);
+          a.fill();
+          h.fillStyle = grey(20);
+          h.beginPath();
+          h.arc(b * bw + bw * tx + jw / 2, f * fh + fh * ty, 2.6 * scale, 0, Math.PI * 2);
+          h.fill();
+        }
     }
   }
-  for (let b = 0; b < FACADE_BAYS; b++) {
-    a.fillStyle = "rgba(0,0,0,0.32)";
-    a.fillRect(b * bw, 0, 2.5 * scale, Hh);
-    h.fillStyle = "rgba(40,40,40,0.9)";
-    h.fillRect(b * bw, 0, 4 * scale, Hh);
-  }
 
-  // windows
-  const wx0 = bw * 0.2;
-  const ww = bw * 0.6;
-  const wy0 = fh * 0.24;
-  const wh = fh * 0.52;
-  const fr = Math.max(2, 7 * scale);
+  // --- openings ---
   for (let f = 0; f < FACADE_FLOORS; f++) {
     for (let b = 0; b < FACADE_BAYS; b++) {
       const x = b * bw + wx0;
       const y = f * fh + wy0;
-      const roll = r();
-      // recess + frame
-      h.fillStyle = "rgb(235,235,235)";
-      h.fillRect(x - fr, y - fr, ww + fr * 2, wh + fr * 2);
-      h.fillStyle = "rgb(30,30,30)";
-      h.fillRect(x, y, ww, wh);
-      a.fillStyle = style.frame;
-      a.fillRect(x - fr, y - fr, ww + fr * 2, wh + fr * 2);
-      q.fillStyle = "rgb(0,120,0)";
-      q.fillRect(x - fr, y - fr, ww + fr * 2, wh + fr * 2);
-
-      const lit = roll < style.lit;
-      const cold = lit && r() < 0.22;
-      const boarded = !lit && roll > 0.86;
-      const broken = !lit && !boarded && roll > 0.62;
-
-      if (boarded) {
-        const planks = 5;
-        for (let i = 0; i < planks; i++) {
-          const py = y + (i * wh) / planks;
-          const shade = 58 + r() * 40;
-          a.fillStyle = `rgb(${shade + 22},${shade + 6},${shade - 12})`;
-          a.fillRect(x, py + 1, ww, wh / planks - 2);
-          h.fillStyle = `rgb(${150 + r() * 50},0,0)`;
-          h.fillRect(x, py + 1, ww, wh / planks - 2);
-        }
-        q.fillStyle = "rgb(0,225,0)";
-        q.fillRect(x, y, ww, wh);
-      } else {
-        const g = a.createLinearGradient(x, y, x + ww, y + wh);
-        g.addColorStop(0, "#0b1116");
-        g.addColorStop(0.5, "#161f27");
-        g.addColorStop(1, "#06090c");
-        a.fillStyle = g;
-        a.fillRect(x, y, ww, wh);
-        // sky reflection streak
-        a.fillStyle = "rgba(170,120,80,0.10)";
-        a.beginPath();
-        a.moveTo(x + ww * 0.1, y + wh);
-        a.lineTo(x + ww * 0.45, y);
-        a.lineTo(x + ww * 0.7, y);
-        a.lineTo(x + ww * 0.35, y + wh);
-        a.fill();
-        q.fillStyle = "rgb(0,36,0)";
-        q.fillRect(x, y, ww, wh);
-        if (lit) {
-          const c1 = cold ? [70, 225, 215] : [255, 168, 78];
-          const c2 = cold ? [18, 90, 96] : [150, 62, 14];
-          const lg = e.createLinearGradient(x, y, x, y + wh);
-          lg.addColorStop(0, `rgb(${c1[0]},${c1[1]},${c1[2]})`);
-          lg.addColorStop(1, `rgb(${c2[0]},${c2[1]},${c2[2]})`);
-          e.fillStyle = lg;
-          e.fillRect(x, y, ww, wh);
-          // blinds / interior silhouettes
-          e.fillStyle = "rgba(0,0,0,0.42)";
-          const slats = 3 + Math.floor(r() * 9);
-          const cover = 0.2 + r() * 0.7;
-          for (let i = 0; i < slats; i++) e.fillRect(x, y + (i / slats) * wh * cover, ww, (wh * cover) / slats / 2.2);
-          if (r() < 0.6) {
-            e.fillStyle = "rgba(0,0,0,0.75)";
-            const sx = x + r() * ww * 0.6;
-            e.fillRect(sx, y + wh * (0.55 + r() * 0.2), ww * (0.15 + r() * 0.3), wh * 0.5);
-          }
-          a.fillStyle = cold ? "rgba(60,200,190,0.5)" : "rgba(230,140,60,0.5)";
-          a.fillRect(x, y, ww, wh);
-        }
-        if (broken) {
-          a.fillStyle = "#020304";
-          a.beginPath();
-          const cx = x + ww * (0.3 + r() * 0.4);
-          const cy = y + wh * (0.3 + r() * 0.4);
-          const n = 9;
-          for (let i = 0; i < n; i++) {
-            const ang = (i / n) * Math.PI * 2;
-            const rad = (i % 2 ? 0.2 : 0.5) * (0.6 + r() * 0.7) * Math.min(ww, wh);
-            const px = Math.max(x, Math.min(x + ww, cx + Math.cos(ang) * rad));
-            const py = Math.max(y, Math.min(y + wh, cy + Math.sin(ang) * rad));
-            if (i === 0) a.moveTo(px, py);
-            else a.lineTo(px, py);
-          }
-          a.fill();
-          // soot rising from the frame
-          const sg = a.createLinearGradient(0, y - fh * 0.3, 0, y);
-          sg.addColorStop(0, "rgba(0,0,0,0)");
-          sg.addColorStop(1, "rgba(0,0,0,0.6)");
-          a.fillStyle = sg;
-          a.fillRect(x - fr, y - fh * 0.3, ww + fr * 2, fh * 0.3);
-        }
-        // mullions
-        a.fillStyle = style.frame;
-        const mull = Math.max(1.5, 4 * scale);
-        a.fillRect(x + ww / 2 - mull / 2, y, mull, wh);
-        a.fillRect(x, y + wh * 0.36, ww, mull);
-        h.fillStyle = "rgb(215,215,215)";
-        h.fillRect(x + ww / 2 - mull / 2, y, mull, wh);
-        h.fillRect(x, y + wh * 0.36, ww, mull);
-        e.fillStyle = "#000";
-        e.fillRect(x + ww / 2 - mull / 2, y, mull, wh);
-        e.fillRect(x, y + wh * 0.36, ww, mull);
-      }
-      // sill + grime streaks
-      a.fillStyle = "rgba(190,180,165,0.35)";
-      a.fillRect(x - fr * 2, y + wh + fr, ww + fr * 4, fr * 1.4);
-      h.fillStyle = "rgb(250,250,250)";
-      h.fillRect(x - fr * 2, y + wh + fr, ww + fr * 4, fr * 1.4);
-      const streaks = 3 + Math.floor(r() * 5);
+      paintWindow(a, h, e, q, x, y, ww, wh, style, r, scale);
+      // rain tracks off the sill, and rust where the fixings weep
+      const streaks = 4 + Math.floor(r() * 6);
       for (let i = 0; i < streaks; i++) {
-        const sx = x - fr + r() * (ww + fr * 2);
-        const len = fh * (0.12 + r() * 0.3);
-        const sg = a.createLinearGradient(0, y + wh + fr * 2.4, 0, y + wh + fr * 2.4 + len);
-        sg.addColorStop(0, `rgba(12,9,6,${0.3 + r() * 0.35})`);
-        sg.addColorStop(1, "rgba(12,9,6,0)");
+        const sx = x + r() * ww;
+        streak(a, sx, y + wh, (2 + r() * 7) * scale, fh * (0.1 + r() * 0.28), "rgba(12,9,6,A)", 0.28 + r() * 0.36);
+      }
+      for (const sx of [x - 2 * scale, x + ww]) streak(a, sx, y + wh, 3 * scale, fh * (0.12 + r() * 0.2), "rgba(20,14,8,A)", 0.5);
+      if (r() < 0.2) streak(a, x + r() * ww, y + wh, (5 + r() * 9) * scale, fh * (0.2 + r() * 0.3), "rgba(120,58,22,A)", 0.45);
+      // soot licking up from the burnt-out ones
+      if (r() < 0.12) {
+        const sg = a.createLinearGradient(0, y - fh * 0.4, 0, y);
+        sg.addColorStop(0, "rgba(0,0,0,0)");
+        sg.addColorStop(1, "rgba(0,0,0,0.72)");
         a.fillStyle = sg;
-        a.fillRect(sx, y + wh + fr * 2.4, (2 + r() * 7) * scale, len);
+        a.fillRect(x - ww * 0.1, y - fh * 0.4, ww * 1.2, fh * 0.4);
       }
     }
   }
+  // long water stains running down from the floor lines
+  for (let i = 0; i < 46; i++) {
+    const x = r() * W;
+    const y = Math.floor(r() * FACADE_FLOORS) * fh;
+    streak(a, x, y, (3 + r() * 16) * scale, fh * (0.3 + r() * 0.9), r() < 0.75 ? "rgba(10,8,6,A)" : "rgba(200,190,170,A)", 0.1 + r() * 0.2);
+  }
   // large stains and soot
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 30; i++) {
     const x = r() * W;
     const y = r() * Hh;
     const rad = (30 + r() * 150) * scale;
     const g = a.createRadialGradient(x, y, 0, x, y, rad);
     const dark = r() < 0.75;
-    g.addColorStop(0, dark ? `rgba(8,6,5,${0.14 + r() * 0.2})` : `rgba(160,140,120,${0.06 + r() * 0.08})`);
+    g.addColorStop(0, dark ? `rgba(8,6,5,${0.14 + r() * 0.22})` : `rgba(170,150,128,${0.06 + r() * 0.08})`);
     g.addColorStop(1, "rgba(0,0,0,0)");
     a.fillStyle = g;
     a.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
-  // bullet pocks
-  for (let i = 0; i < 90; i++) {
+  // bullet pocks with a pale spall ring
+  for (let i = 0; i < 70; i++) {
     const x = r() * W;
     const y = r() * Hh;
-    const rad = (1.5 + r() * 4) * scale;
-    a.fillStyle = "rgba(0,0,0,0.6)";
+    const rad = (1.0 + r() * 2.4) * scale;
+    a.fillStyle = "rgba(190,180,165,0.24)";
+    a.beginPath();
+    a.arc(x, y, rad * 1.7, 0, Math.PI * 2);
+    a.fill();
+    a.fillStyle = "rgba(0,0,0,0.7)";
     a.beginPath();
     a.arc(x, y, rad, 0, Math.PI * 2);
     a.fill();
     h.fillStyle = "rgb(0,0,0)";
     h.beginPath();
-    h.arc(x, y, rad, 0, Math.PI * 2);
+    h.arc(x, y, rad * 1.3, 0, Math.PI * 2);
     h.fill();
   }
 
   return {
     map: canvasTex(alb, { srgb: true }),
-    normalMap: normalFromCanvas(hgt, 2.4),
+    normalMap: normalFromCanvas(hgt, style.kind === "brick" ? 2.0 : style.kind === "stucco" ? 1.5 : 2.4),
     emissiveMap: canvasTex(emi, { srgb: true }),
     roughnessMap: canvasTex(rgh),
   };
+}
+
+/** Plain brick for party walls and the backs of buildings. Tiles every 6.4 m. */
+export function makeBrickWall(seed: number, size: number, wallImg: Img | null): SurfaceSet {
+  const r = rng(seed);
+  const alb = mkCanvas(size, size);
+  const a = alb.getContext("2d")!;
+  const hgt = mkCanvas(size, size);
+  const h = hgt.getContext("2d")!;
+  drawBricks(a, h, 0, 0, size, size, size / 76, size / 26, [118, 76, 60], r);
+  grain(a, wallImg, size, size, 0.55);
+  for (let i = 0; i < 26; i++) streak(a, r() * size, r() * size, (4 + r() * 30) * (size / 1024), size * (0.15 + r() * 0.5), "rgba(8,6,5,A)", 0.12 + r() * 0.22);
+  for (let i = 0; i < 12; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const rad = size * (0.05 + r() * 0.16);
+    const g = a.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, r() < 0.6 ? "rgba(6,5,4,0.3)" : "rgba(196,186,170,0.16)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    a.fillStyle = g;
+    a.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 2.0) };
 }
 
 const SHOP_NAMES = ["MERIDIAN", "NOODLE 24H", "PHARMA+", "TRANSIT 7", "VOLT CAFE", "ARMS DEPOT", "KIOSK", "HOTEL ASH"];
@@ -411,17 +733,9 @@ export function makeStorefront(seed: number, wallImg: Img | null, scale: number)
   const q = rgh.getContext("2d")!;
   q.scale(0.5, 0.5);
 
-  if (wallImg) for (let x = 0; x < W; x += Hh) a.drawImage(wallImg, x, 0, Hh, Hh);
-  else {
-    a.fillStyle = "#6c665f";
-    a.fillRect(0, 0, W, Hh);
-  }
-  a.globalCompositeOperation = "multiply";
-  a.fillStyle = "#8d857b";
-  a.fillRect(0, 0, W, Hh);
-  a.globalCompositeOperation = "source-over";
-  h.fillStyle = "#909090";
-  h.fillRect(0, 0, W, Hh);
+  // ashlar cladding on the piers and behind everything else
+  drawBricks(a, h, 0, 0, W, Hh, Hh / 13, bw / 5, [124, 116, 106], r);
+  grain(a, wallImg, W, Hh, 0.55);
   e.fillStyle = "#000";
   e.fillRect(0, 0, W, Hh);
   q.fillStyle = "rgb(0,230,0)";
@@ -429,46 +743,80 @@ export function makeStorefront(seed: number, wallImg: Img | null, scale: number)
 
   // canvas y=0 is the top of the ground floor
   const fascia = Hh * 0.2;
-  a.fillStyle = "rgba(14,13,13,0.78)";
+  a.fillStyle = "#121212";
   a.fillRect(0, 0, W, fascia);
-  h.fillStyle = "rgb(200,200,200)";
+  h.fillStyle = grey(205);
   h.fillRect(0, 0, W, fascia);
-  h.fillStyle = "rgb(60,60,60)";
+  q.fillStyle = "rgb(0,150,0)";
+  q.fillRect(0, 0, W, fascia);
+  for (const [fy, fhh] of [
+    [0, 0.07],
+    [0.9, 0.1],
+  ]) {
+    a.fillStyle = "#2a2927";
+    a.fillRect(0, fascia * fy, W, fascia * fhh);
+    h.fillStyle = grey(245);
+    h.fillRect(0, fascia * fy, W, fascia * fhh);
+  }
+  h.fillStyle = grey(50);
   h.fillRect(0, fascia, W, 4 * scale);
 
+  const [ox0, ox1, otop] = SHOP_OPEN;
   for (let b = 0; b < FACADE_BAYS; b++) {
     const x0 = b * bw;
     const kind = r();
-    const ox = x0 + bw * 0.08;
-    const ow = bw * 0.84;
-    const oy = fascia + Hh * 0.06;
+    const ox = x0 + bw * ox0;
+    const ow = bw * (ox1 - ox0);
+    const oy = Hh * (1 - otop);
     const oh = Hh - oy;
-    // pier
-    h.fillStyle = "rgb(225,225,225)";
-    h.fillRect(x0, 0, bw * 0.06, Hh);
-    a.fillStyle = "rgba(0,0,0,0.25)";
-    a.fillRect(x0 + bw * 0.06, 0, 2 * scale, Hh);
 
-    if (kind < 0.55) {
-      // roller shutter
-      const base = 62 + r() * 40;
-      a.fillStyle = `rgb(${base},${base + 2},${base + 6})`;
+    if (kind < 0.5) {
+      // roller shutter: housing, guide rails, slats, bottom bar and lock
+      const base = 66 + r() * 40;
+      a.fillStyle = rgb(base, base + 2, base + 6);
       a.fillRect(ox, oy, ow, oh);
-      const slat = Math.max(3, 9 * scale);
-      for (let y = oy; y < Hh; y += slat) {
-        a.fillStyle = "rgba(0,0,0,0.42)";
+      const slat = Math.max(3, 8 * scale);
+      for (let y = oy + oh * 0.08; y < Hh; y += slat) {
+        a.fillStyle = "rgba(0,0,0,0.45)";
         a.fillRect(ox, y, ow, slat * 0.3);
-        a.fillStyle = "rgba(255,255,255,0.07)";
+        a.fillStyle = "rgba(255,255,255,0.08)";
         a.fillRect(ox, y + slat * 0.3, ow, slat * 0.25);
-        h.fillStyle = "rgb(70,70,70)";
+        h.fillStyle = grey(60);
         h.fillRect(ox, y, ow, slat * 0.35);
-        h.fillStyle = "rgb(190,190,190)";
+        h.fillStyle = grey(185);
         h.fillRect(ox, y + slat * 0.35, ow, slat * 0.65);
       }
-      q.fillStyle = "rgb(0,110,0)";
+      a.fillStyle = "#2c2d30";
+      a.fillRect(ox, oy, ow, oh * 0.08);
+      h.fillStyle = grey(235);
+      h.fillRect(ox, oy, ow, oh * 0.08);
+      for (const gx of [ox, ox + ow - bw * 0.022]) {
+        a.fillStyle = "#1f2022";
+        a.fillRect(gx, oy, bw * 0.022, oh);
+        h.fillStyle = grey(240);
+        h.fillRect(gx, oy, bw * 0.022, oh);
+      }
+      a.fillStyle = "#3a3b3d";
+      a.fillRect(ox, Hh - oh * 0.045, ow, oh * 0.045);
+      h.fillStyle = grey(240);
+      h.fillRect(ox, Hh - oh * 0.045, ow, oh * 0.045);
+      a.fillStyle = "#8d7a3a";
+      a.fillRect(ox + ow * 0.5 - 4 * scale, Hh - oh * 0.075, 8 * scale, 9 * scale);
+      q.fillStyle = "rgb(0,105,0)";
       q.fillRect(ox, oy, ow, oh);
+      // dents
+      for (let i = 0; i < 3; i++) {
+        const dx = ox + r() * ow;
+        const dy = oy + oh * (0.2 + r() * 0.7);
+        const rad = (14 + r() * 26) * scale;
+        const g = h.createRadialGradient(dx, dy, 0, dx, dy, rad);
+        g.addColorStop(0, "rgba(0,0,0,0.6)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        h.fillStyle = g;
+        h.fillRect(dx - rad, dy - rad, rad * 2, rad * 2);
+      }
       // rust bleed
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 7; i++) {
         const sx = ox + r() * ow;
         const g = a.createLinearGradient(0, oy, 0, Hh);
         g.addColorStop(0, "rgba(120,58,22,0)");
@@ -477,7 +825,35 @@ export function makeStorefront(seed: number, wallImg: Img | null, scale: number)
         a.fillStyle = g;
         a.fillRect(sx, oy, (6 + r() * 26) * scale, oh);
       }
-      if (r() < 0.6) {
+      const mark = r();
+      if (mark < 0.42) {
+        // sprayed tag
+        a.save();
+        a.beginPath();
+        a.rect(ox, oy, ow, oh);
+        a.clip();
+        a.lineCap = "round";
+        a.lineJoin = "round";
+        const cols = ["rgba(214,210,200,0.8)", "rgba(60,200,188,0.75)", "rgba(210,70,110,0.75)", "rgba(232,150,40,0.8)"];
+        for (let t = 0; t < 2; t++) {
+          a.strokeStyle = cols[Math.floor(r() * cols.length)];
+          a.lineWidth = (4 + r() * 5) * scale;
+          let px = ox + ow * (0.12 + r() * 0.2);
+          let py = oy + oh * (0.35 + r() * 0.3);
+          a.beginPath();
+          a.moveTo(px, py);
+          for (let k = 0; k < 7; k++) {
+            const nx = px + ow * (0.06 + r() * 0.1);
+            const ny = oy + oh * (0.3 + r() * 0.45);
+            a.quadraticCurveTo(px + (r() - 0.5) * ow * 0.2, py + (r() - 0.5) * oh * 0.5, nx, ny);
+            if (r() < 0.3) streak(a, nx - 2 * scale, ny, 3 * scale, oh * (0.06 + r() * 0.12), "rgba(210,206,196,A)", 0.5);
+            px = nx;
+            py = ny;
+          }
+          a.stroke();
+        }
+        a.restore();
+      } else if (mark < 0.72) {
         // hazard tape X
         a.strokeStyle = "rgba(232,150,20,0.75)";
         a.lineWidth = 9 * scale;
@@ -488,66 +864,252 @@ export function makeStorefront(seed: number, wallImg: Img | null, scale: number)
         a.lineTo(ox, oy + oh * 0.85);
         a.stroke();
       }
-    } else if (kind < 0.8) {
-      // dark doorway with a door frame
-      a.fillStyle = "#050506";
-      a.fillRect(ox + ow * 0.2, oy, ow * 0.6, oh);
-      h.fillStyle = "rgb(20,20,20)";
-      h.fillRect(ox + ow * 0.2, oy, ow * 0.6, oh);
-      a.strokeStyle = "#2c2a28";
-      a.lineWidth = 8 * scale;
-      a.strokeRect(ox + ow * 0.2, oy, ow * 0.6, oh + 10);
-      h.strokeStyle = "rgb(235,235,235)";
-      h.lineWidth = 8 * scale;
-      h.strokeRect(ox + ow * 0.2, oy, ow * 0.6, oh + 10);
-      if (r() < 0.5) {
-        const g = e.createLinearGradient(0, oy, 0, Hh);
-        g.addColorStop(0, "rgba(30,140,130,0.0)");
-        g.addColorStop(1, "rgba(30,170,160,0.5)");
-        e.fillStyle = g;
-        e.fillRect(ox + ow * 0.22, oy, ow * 0.56, oh);
+    } else if (kind < 0.74) {
+      // entrance: tiled reveal, a door with a glazed panel, transom and intercom
+      a.fillStyle = "#2b2a28";
+      a.fillRect(ox, oy, ow, oh);
+      h.fillStyle = grey(120);
+      h.fillRect(ox, oy, ow, oh);
+      const tile = Math.max(4, 14 * scale);
+      a.fillStyle = "rgba(0,0,0,0.3)";
+      h.fillStyle = grey(70);
+      for (let x = ox; x < ox + ow; x += tile) {
+        a.fillRect(x, oy, 1, oh);
+        h.fillRect(x, oy, 1.5, oh);
       }
-    } else {
-      // shop window: dark glass with poster shapes
-      const g = a.createLinearGradient(ox, oy, ox + ow, Hh);
-      g.addColorStop(0, "#0a1014");
-      g.addColorStop(1, "#141b20");
-      a.fillStyle = g;
-      a.fillRect(ox, oy, ow, oh * 0.82);
-      h.fillStyle = "rgb(40,40,40)";
-      h.fillRect(ox, oy, ow, oh * 0.82);
+      for (let y = oy; y < Hh; y += tile) {
+        a.fillRect(ox, y, ow, 1);
+        h.fillRect(ox, y, ow, 1.5);
+      }
+      const dw = ow * 0.42;
+      const dx = ox + ow * (0.2 + r() * 0.18);
+      const dy = oy + oh * 0.16;
+      const dh = Hh - dy;
+      // transom with the street number
+      a.fillStyle = "#0b1013";
+      a.fillRect(dx, oy + oh * 0.03, dw, oh * 0.11);
+      a.fillStyle = "rgba(210,200,180,0.75)";
+      a.font = `700 ${oh * 0.085}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+      a.textAlign = "center";
+      a.textBaseline = "middle";
+      a.fillText(String(100 + Math.floor(r() * 880)), dx + dw / 2, oy + oh * 0.09);
+      const door = r() < 0.5 ? [58, 64, 70] : [86, 52, 34];
+      a.fillStyle = rgb(door[0], door[1], door[2]);
+      a.fillRect(dx, dy, dw, dh);
+      h.fillStyle = grey(190);
+      h.fillRect(dx, dy, dw, dh);
+      q.fillStyle = "rgb(0,120,0)";
+      q.fillRect(dx, dy, dw, dh);
+      a.strokeStyle = "#141414";
+      h.strokeStyle = grey(250);
+      a.lineWidth = h.lineWidth = 5 * scale;
+      a.strokeRect(dx, dy, dw, dh + 10);
+      h.strokeRect(dx, dy, dw, dh + 10);
+      // glazed upper panel, sometimes with the hall light still on
+      const px = dx + dw * 0.16;
+      const pw = dw * 0.68;
+      const py = dy + dh * 0.08;
+      const ph = dh * 0.36;
+      a.fillStyle = "#0a0f12";
+      a.fillRect(px, py, pw, ph);
+      h.fillStyle = grey(120);
+      h.fillRect(px, py, pw, ph);
       q.fillStyle = "rgb(0,30,0)";
-      q.fillRect(ox, oy, ow, oh * 0.82);
-      a.strokeStyle = "#26282a";
-      a.lineWidth = 7 * scale;
-      a.strokeRect(ox, oy, ow, oh * 0.82);
-      for (let i = 0; i < 3; i++) {
-        a.fillStyle = `rgba(${120 + r() * 110},${90 + r() * 70},${60 + r() * 60},0.32)`;
-        a.fillRect(ox + r() * ow * 0.7, oy + r() * oh * 0.4, ow * (0.12 + r() * 0.16), oh * (0.2 + r() * 0.2));
+      q.fillRect(px, py, pw, ph);
+      if (r() < 0.45) {
+        const teal = r() < 0.5;
+        const g = e.createLinearGradient(0, py, 0, py + ph);
+        g.addColorStop(0, teal ? "rgb(40,190,176)" : "rgb(230,150,70)");
+        g.addColorStop(1, teal ? "rgb(10,60,60)" : "rgb(90,40,12)");
+        e.fillStyle = g;
+        e.fillRect(px, py, pw, ph);
+        e.fillStyle = "rgba(0,0,0,0.6)";
+        for (let k = 1; k < 4; k++) e.fillRect(px, py + (ph * k) / 4, pw, 2 * scale);
+      }
+      // lower panels, kick plate, handle
+      a.fillStyle = "rgba(0,0,0,0.3)";
+      h.fillStyle = grey(140);
+      for (const lx of [0.16, 0.54]) {
+        a.fillRect(dx + dw * lx, dy + dh * 0.52, dw * 0.3, dh * 0.3);
+        h.fillRect(dx + dw * lx, dy + dh * 0.52, dw * 0.3, dh * 0.3);
+      }
+      a.fillStyle = "#77736a";
+      a.fillRect(dx, Hh - dh * 0.1, dw, dh * 0.1);
+      a.fillRect(dx + dw * 0.84, dy + dh * 0.44, dw * 0.06, dh * 0.12);
+      h.fillStyle = grey(255);
+      h.fillRect(dx + dw * 0.84, dy + dh * 0.44, dw * 0.06, dh * 0.12);
+      // intercom
+      const ix = dx + dw + ow * 0.06;
+      a.fillStyle = "#5b5c5c";
+      a.fillRect(ix, oy + oh * 0.4, ow * 0.08, oh * 0.16);
+      h.fillStyle = grey(235);
+      h.fillRect(ix, oy + oh * 0.4, ow * 0.08, oh * 0.16);
+      a.fillStyle = "#101010";
+      for (let k = 0; k < 4; k++) a.fillRect(ix + ow * 0.015, oy + oh * (0.42 + k * 0.035), ow * 0.05, oh * 0.018);
+      e.fillStyle = "rgb(200,40,20)";
+      e.fillRect(ix + ow * 0.03, oy + oh * 0.405, 3 * scale, 3 * scale);
+    } else {
+      // shop window over a tiled stall riser
+      const gh = oh * 0.8;
+      a.fillStyle = "#3b3936";
+      a.fillRect(ox, oy + gh, ow, oh - gh);
+      h.fillStyle = grey(200);
+      h.fillRect(ox, oy + gh, ow, oh - gh);
+      const tile = Math.max(4, 11 * scale);
+      a.fillStyle = "rgba(0,0,0,0.4)";
+      for (let x = ox; x < ox + ow; x += tile) a.fillRect(x, oy + gh, 1, oh - gh);
+      for (let y = oy + gh; y < Hh; y += tile) a.fillRect(ox, y, ow, 1);
+      const g = a.createLinearGradient(ox, oy, ox + ow, oy + gh);
+      g.addColorStop(0, "#0a1014");
+      g.addColorStop(1, "#161d22");
+      a.fillStyle = g;
+      a.fillRect(ox, oy, ow, gh);
+      h.fillStyle = grey(110);
+      h.fillRect(ox, oy, ow, gh);
+      q.fillStyle = "rgb(0,30,0)";
+      q.fillRect(ox, oy, ow, gh);
+      const open = r() < 0.4;
+      if (open) {
+        // somebody left the display lights on
+        const teal = r() < 0.4;
+        e.save();
+        e.beginPath();
+        e.rect(ox, oy, ow, gh);
+        e.clip();
+        const lg = e.createLinearGradient(0, oy, 0, oy + gh);
+        lg.addColorStop(0, teal ? "rgb(26,92,88)" : "rgb(104,66,32)");
+        lg.addColorStop(0.6, teal ? "rgb(12,48,48)" : "rgb(58,31,13)");
+        lg.addColorStop(1, teal ? "rgb(4,18,20)" : "rgb(20,9,4)");
+        e.fillStyle = lg;
+        e.fillRect(ox, oy, ow, gh);
+        // strip lights over each shelf, stock in silhouette beneath them
+        for (let s = 1; s <= 3; s++) {
+          const sy = oy + (gh * s) / 4;
+          const sg = e.createLinearGradient(0, sy - gh * 0.24, 0, sy - gh * 0.12);
+          sg.addColorStop(0, teal ? "rgba(140,255,240,0.3)" : "rgba(255,214,150,0.3)");
+          sg.addColorStop(1, "rgba(0,0,0,0)");
+          e.fillStyle = sg;
+          e.fillRect(ox, sy - gh * 0.24, ow, gh * 0.12);
+          e.fillStyle = "rgba(0,0,0,0.78)";
+          e.fillRect(ox, sy, ow, 4 * scale);
+          for (let k = 0; k < 16; k++) {
+            const iw = ow * (0.025 + r() * 0.05);
+            const ih = gh * (0.05 + r() * 0.11);
+            e.fillRect(ox + r() * (ow - iw), sy - ih, iw, ih);
+          }
+        }
+        e.fillStyle = "rgba(0,0,0,0.7)";
+        e.fillRect(ox + ow * (0.1 + r() * 0.5), oy + gh * 0.55, ow * 0.3, gh * 0.45);
+        // the room falls away into shadow at the sides
+        for (const [v0, v1] of [
+          [ox, ox + ow * 0.3],
+          [ox + ow, ox + ow * 0.7],
+        ]) {
+          const vg = e.createLinearGradient(v0, 0, v1, 0);
+          vg.addColorStop(0, "rgba(0,0,0,0.75)");
+          vg.addColorStop(1, "rgba(0,0,0,0)");
+          e.fillStyle = vg;
+          e.fillRect(Math.min(v0, v1), oy, ow * 0.3, gh);
+        }
+        e.restore();
+        a.fillStyle = teal ? "rgba(60,180,170,0.4)" : "rgba(210,140,70,0.4)";
+        a.fillRect(ox, oy, ow, gh);
+      } else {
+        for (let i = 0; i < 3; i++) {
+          a.fillStyle = `rgba(${120 + r() * 110},${90 + r() * 70},${60 + r() * 60},0.3)`;
+          a.fillRect(ox + r() * ow * 0.7, oy + r() * gh * 0.4, ow * (0.12 + r() * 0.16), gh * (0.2 + r() * 0.24));
+        }
+      }
+      // a notice taped inside the glass
+      a.fillStyle = "rgba(214,206,186,0.82)";
+      const nx = ox + ow * (0.1 + r() * 0.6);
+      const ny = oy + gh * (0.3 + r() * 0.3);
+      a.fillRect(nx, ny, ow * 0.16, gh * 0.17);
+      a.fillStyle = "rgba(160,30,20,0.85)";
+      a.font = `800 ${gh * 0.07}px "Barlow Condensed", "Arial Narrow", sans-serif`;
+      a.textAlign = "center";
+      a.textBaseline = "middle";
+      a.fillText(open ? "OPEN" : "CLOSED", nx + ow * 0.08, ny + gh * 0.085, ow * 0.15);
+      e.fillStyle = "rgba(0,0,0,0.85)";
+      e.fillRect(nx, ny, ow * 0.16, gh * 0.17);
+      // frame and mullions
+      const fw = 6 * scale;
+      for (const fx of [ox, ox + ow / 3 - fw / 2, ox + (ow * 2) / 3 - fw / 2, ox + ow - fw]) {
+        a.fillStyle = "#232527";
+        a.fillRect(fx, oy, fw, gh);
+        h.fillStyle = grey(245);
+        h.fillRect(fx, oy, fw, gh);
+        e.fillStyle = "#000";
+        e.fillRect(fx, oy, fw, gh);
+      }
+      for (const fy of [oy, oy + gh - fw]) {
+        a.fillStyle = "#232527";
+        a.fillRect(ox, fy, ow, fw);
+        h.fillStyle = grey(245);
+        h.fillRect(ox, fy, ow, fw);
+        e.fillStyle = "#000";
+        e.fillRect(ox, fy, ow, fw);
       }
       // cracks
       a.strokeStyle = "rgba(200,220,230,0.3)";
       a.lineWidth = 1.2 * scale;
       const cx = ox + ow * r();
-      const cy = oy + oh * 0.4 * r() + oh * 0.2;
+      const cy = oy + gh * 0.4 * r() + gh * 0.2;
       for (let i = 0; i < 7; i++) {
         a.beginPath();
         a.moveTo(cx, cy);
-        a.lineTo(cx + (r() - 0.5) * ow * 0.9, cy + (r() - 0.5) * oh * 0.9);
+        a.lineTo(Math.max(ox, Math.min(ox + ow, cx + (r() - 0.5) * ow * 0.9)), Math.max(oy, Math.min(oy + gh, cy + (r() - 0.5) * gh * 0.9)));
         a.stroke();
       }
     }
+    // shadow thrown by the head of the opening
+    const sh = a.createLinearGradient(0, oy, 0, oy + oh * 0.16);
+    sh.addColorStop(0, "rgba(0,0,0,0.62)");
+    sh.addColorStop(1, "rgba(0,0,0,0)");
+    a.fillStyle = sh;
+    a.fillRect(ox, oy, ow, oh * 0.16);
+
+    // flyposters pasted on the pier
+    const pcx = x0;
+    for (let i = 0; i < 2; i++) {
+      if (r() < 0.45) continue;
+      const pw = bw * (0.07 + r() * 0.05);
+      const ph = pw * (1.25 + r() * 0.3);
+      const px = pcx - pw / 2 + (r() - 0.5) * bw * 0.03;
+      const py = Hh * (0.42 + r() * 0.28);
+      const tone = 150 + r() * 60;
+      for (const wrapX of [px, px + W]) {
+        a.save();
+        a.translate(wrapX + pw / 2, py + ph / 2);
+        a.rotate((r() - 0.5) * 0.12);
+        a.fillStyle = rgb(tone, tone - 8, tone - 26);
+        a.fillRect(-pw / 2, -ph / 2, pw, ph);
+        a.fillStyle = ["rgba(150,40,30,0.8)", "rgba(30,90,110,0.8)", "rgba(20,20,20,0.8)"][Math.floor(r() * 3)];
+        a.fillRect(-pw / 2 + pw * 0.1, -ph / 2 + ph * 0.1, pw * 0.8, ph * 0.34);
+        a.fillStyle = "rgba(20,20,20,0.6)";
+        for (let k = 0; k < 4; k++) a.fillRect(-pw / 2 + pw * 0.1, -ph / 2 + ph * (0.52 + k * 0.1), pw * (0.4 + r() * 0.4), ph * 0.04);
+        a.restore();
+      }
+    }
+
     // signage on the fascia
-    if (r() < 0.72) {
+    if (r() < 0.74) {
       const name = SHOP_NAMES[Math.floor(r() * SHOP_NAMES.length)];
       const on = r() < 0.55;
       const col = r() < 0.3 ? "#39e6d4" : "#ff8a2a";
-      const fs = fascia * 0.56;
+      const fs = fascia * 0.54;
+      // sign box
+      a.fillStyle = "#0a0a0b";
+      a.fillRect(x0 + bw * 0.1, fascia * 0.14, bw * 0.84, fascia * 0.7);
+      h.fillStyle = grey(245);
+      h.fillRect(x0 + bw * 0.1, fascia * 0.14, bw * 0.84, fascia * 0.7);
+      h.fillStyle = grey(215);
+      h.fillRect(x0 + bw * 0.1 + 3 * scale, fascia * 0.14 + 3 * scale, bw * 0.84 - 6 * scale, fascia * 0.7 - 6 * scale);
       a.font = `700 ${fs}px "Barlow Condensed", "Arial Narrow", sans-serif`;
       a.textBaseline = "middle";
       a.textAlign = "center";
       a.fillStyle = on ? col : "rgba(150,145,135,0.55)";
-      a.fillText(name, x0 + bw * 0.52, fascia * 0.54, bw * 0.8);
+      a.fillText(name, x0 + bw * 0.52, fascia * 0.5, bw * 0.78);
       if (on) {
         e.font = a.font;
         e.textBaseline = "middle";
@@ -555,17 +1117,18 @@ export function makeStorefront(seed: number, wallImg: Img | null, scale: number)
         e.shadowColor = col;
         e.shadowBlur = 18 * scale;
         e.fillStyle = col;
-        e.fillText(name, x0 + bw * 0.52, fascia * 0.54, bw * 0.8);
+        e.fillText(name, x0 + bw * 0.52, fascia * 0.5, bw * 0.78);
         e.shadowBlur = 0;
       }
     }
   }
-  // ground grime
-  const gg = a.createLinearGradient(0, Hh * 0.72, 0, Hh);
+  // splash-back and street grime along the foot of the wall
+  const gg = a.createLinearGradient(0, Hh * 0.7, 0, Hh);
   gg.addColorStop(0, "rgba(10,8,6,0)");
-  gg.addColorStop(1, "rgba(10,8,6,0.72)");
+  gg.addColorStop(1, "rgba(10,8,6,0.74)");
   a.fillStyle = gg;
-  a.fillRect(0, Hh * 0.72, W, Hh * 0.28);
+  a.fillRect(0, Hh * 0.7, W, Hh * 0.3);
+  for (let i = 0; i < 40; i++) streak(a, r() * W, fascia, (3 + r() * 12) * scale, Hh * (0.1 + r() * 0.4), "rgba(8,6,5,A)", 0.14 + r() * 0.2);
 
   return {
     map: canvasTex(alb, { srgb: true }),
