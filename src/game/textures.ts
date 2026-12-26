@@ -676,6 +676,151 @@ export function makeArmorSet(seed: number, size: number): SurfaceSet {
   };
 }
 
+/**
+ * Formed ceramic plate for the Vanguard suit. Laid out per plate (UV 0..1 is one
+ * piece of armour), so the trim groove, raised lip and worn rim follow each
+ * plate's own outline.
+ */
+export function makeSuitPlateSet(seed: number, size: number): SurfaceSet {
+  const r = rng(seed);
+  const n = new TileNoise(seed + 7);
+  const alb = mkCanvas(size, size);
+  const a = alb.getContext("2d")!;
+  const hgt = mkCanvas(size, size);
+  const h = hgt.getContext("2d")!;
+  const rgh = mkCanvas(size, size);
+  fillNoise(alb, (u, v) => 0.84 + n.fbm(u, v, 4, 5) * 0.16 - Math.max(0, v - 0.55) * 0.14);
+  fillNoise(rgh, (u, v) => 0.4 + n.fbm(u + 0.3, v, 6, 4) * 0.28 + Math.max(0, v - 0.6) * 0.3);
+  const q = rgh.getContext("2d")!;
+  h.fillStyle = "#808080";
+  h.fillRect(0, 0, size, size);
+  const rr = (ctx: CanvasRenderingContext2D, m: number, rad: number) => {
+    const w = size - m * 2;
+    ctx.beginPath();
+    ctx.moveTo(m + rad, m);
+    ctx.arcTo(m + w, m, m + w, m + w, rad);
+    ctx.arcTo(m + w, m + w, m, m + w, rad);
+    ctx.arcTo(m, m + w, m, m, rad);
+    ctx.arcTo(m, m, m + w, m, rad);
+    ctx.closePath();
+  };
+  const m = size * 0.085;
+  // rim: bare, darker alloy where the paint has rubbed through
+  a.strokeStyle = "rgba(52,50,48,0.5)";
+  a.lineWidth = m * 0.55;
+  a.strokeRect(m * 0.27, m * 0.27, size - m * 0.54, size - m * 0.54);
+  q.strokeStyle = "rgba(50,50,50,0.7)";
+  q.lineWidth = m * 0.55;
+  q.strokeRect(m * 0.27, m * 0.27, size - m * 0.54, size - m * 0.54);
+  // raised lip, then the recessed trim groove inside it
+  rr(h, m * 0.7, size * 0.07);
+  h.strokeStyle = "rgb(176,176,176)";
+  h.lineWidth = size / 46;
+  h.stroke();
+  for (const ctx of [h, a]) {
+    rr(ctx, m, size * 0.06);
+    ctx.strokeStyle = ctx === h ? "rgb(24,24,24)" : "rgba(8,8,10,0.72)";
+    ctx.lineWidth = ctx === h ? size / 100 : size / 150;
+    ctx.stroke();
+  }
+  // break line and an inset panel across the lower third
+  for (const ctx of [h, a]) {
+    ctx.strokeStyle = ctx === h ? "rgb(40,40,40)" : "rgba(8,8,10,0.55)";
+    ctx.lineWidth = ctx === h ? size / 130 : size / 200;
+    ctx.beginPath();
+    ctx.moveTo(m, size * 0.66);
+    ctx.lineTo(size * 0.36, size * 0.66);
+    ctx.lineTo(size * 0.42, size * 0.71);
+    ctx.lineTo(size * 0.58, size * 0.71);
+    ctx.lineTo(size * 0.64, size * 0.66);
+    ctx.lineTo(size - m, size * 0.66);
+    ctx.stroke();
+  }
+  h.fillStyle = "rgb(104,104,104)";
+  h.fillRect(size * 0.3, size * 0.76, size * 0.4, size * 0.09);
+  a.strokeStyle = "rgba(8,8,10,0.4)";
+  a.lineWidth = size / 220;
+  a.strokeRect(size * 0.3, size * 0.76, size * 0.4, size * 0.09);
+  // cooling slots
+  for (let i = 0; i < 4; i++) {
+    const x = size * (0.36 + i * 0.075);
+    h.fillStyle = "rgb(30,30,30)";
+    h.fillRect(x, size * 0.78, size * 0.045, size * 0.05);
+    a.fillStyle = "rgba(6,6,8,0.85)";
+    a.fillRect(x, size * 0.78, size * 0.045, size * 0.05);
+  }
+  // fasteners at the groove corners
+  for (const [bx, by] of [
+    [0.15, 0.15],
+    [0.85, 0.15],
+    [0.15, 0.6],
+    [0.85, 0.6],
+  ]) {
+    h.fillStyle = "rgb(215,215,215)";
+    h.beginPath();
+    h.arc(bx * size, by * size, size / 80, 0, Math.PI * 2);
+    h.fill();
+    h.fillStyle = "rgb(70,70,70)";
+    h.beginPath();
+    h.arc(bx * size, by * size, size / 190, 0, Math.PI * 2);
+    h.fill();
+    a.fillStyle = "rgba(30,30,34,0.5)";
+    a.beginPath();
+    a.arc(bx * size, by * size, size / 72, 0, Math.PI * 2);
+    a.fill();
+  }
+  // chips along the rim
+  for (let i = 0; i < 260; i++) {
+    const t = r() * size;
+    const d = r() * r() * m * 1.5;
+    const side = Math.floor(r() * 4);
+    const x = side === 0 ? d : side === 1 ? size - d : t;
+    const y = side === 2 ? d : side === 3 ? size - d : t;
+    const rad = (1 + r() * 4) * (size / 512);
+    a.fillStyle = `rgba(48,46,44,${0.35 + r() * 0.45})`;
+    a.beginPath();
+    a.ellipse(x, y, rad * (1 + r() * 2), rad, r() * 3, 0, Math.PI * 2);
+    a.fill();
+    h.fillStyle = "rgb(100,100,100)";
+    h.fill();
+  }
+  // scratches: paint scored through to primer, slightly glossier
+  for (let i = 0; i < 110; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const len = (5 + r() * 50) * (size / 512);
+    const ang = r() * Math.PI;
+    a.strokeStyle = r() < 0.6 ? `rgba(70,68,66,${0.12 + r() * 0.3})` : `rgba(255,252,244,${0.15 + r() * 0.3})`;
+    a.lineWidth = 0.6 + r() * 1.1;
+    a.beginPath();
+    a.moveTo(x, y);
+    a.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    a.stroke();
+    q.strokeStyle = "rgba(40,40,40,0.45)";
+    q.lineWidth = 1;
+    q.beginPath();
+    q.moveTo(x, y);
+    q.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    q.stroke();
+  }
+  // soot and dust worked into the lower edges
+  for (let i = 0; i < 16; i++) {
+    const x = r() * size;
+    const y = size * (0.45 + r() * 0.55);
+    const rad = (20 + r() * 70) * (size / 512);
+    const g = a.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, `rgba(30,24,18,${0.1 + r() * 0.2})`);
+    g.addColorStop(1, "rgba(30,24,18,0)");
+    a.fillStyle = g;
+    a.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  return {
+    map: canvasTex(alb, { srgb: true, clamp: true }),
+    normalMap: normalFromCanvas(hgt, 1.8, { clamp: true }),
+    roughnessMap: canvasTex(rgh, { clamp: true }),
+  };
+}
+
 /** Shade carapace: cracked obsidian with glowing veins. */
 export function makeShadeSkin(seed: number, size: number): SurfaceSet {
   const n = new TileNoise(seed);

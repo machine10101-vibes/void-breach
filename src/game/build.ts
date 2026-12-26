@@ -354,3 +354,85 @@ export class QuadBuilder {
 }
 
 export { rng };
+
+export type PlateOpts = {
+  /** Length along the limb; the plate hangs from y = 0 down to y = -len. */
+  len: number;
+  /** Radius at the top and bottom edge. */
+  r0: number;
+  r1: number;
+  /** Angular span in radians, centred on `center` (0 = front / +z, PI/2 = +x). */
+  arc: number;
+  center?: number;
+  sx?: number;
+  sz?: number;
+  thick?: number;
+  segU?: number;
+  segV?: number;
+  /** Extra radius in metres at (u, v): u runs -1..1 across the arc, v runs 0..1 down the plate. */
+  shape?: (u: number, v: number) => number;
+  /** Height offsets that contour the top and bottom edges. */
+  top?: (u: number) => number;
+  bot?: (u: number) => number;
+};
+
+/**
+ * Sculpted armour plate: a curved shell wrapped around a limb whose surface
+ * and outline are free-form, with a rolled edge that tucks back to the body
+ * so it reads as a solid formed plate rather than a sleeve.
+ */
+export function plate(o: PlateOpts) {
+  const center = o.center ?? 0;
+  const sx = o.sx ?? 1;
+  const sz = o.sz ?? 1;
+  const thick = o.thick ?? 0.012;
+  const nu = o.segU ?? 16;
+  const nv = o.segV ?? 10;
+  const rAvg = Math.max(0.01, (o.r0 + o.r1) / 2 + 0.02);
+  const eu = Math.min(0.28, (thick * 1.5) / ((o.arc / 2) * rAvg)) / 2;
+  const ev = Math.min(0.28, (thick * 1.5) / o.len);
+  const samples = (n: number, e: number) => {
+    const out = [0, e * 0.3, e * 0.65, e];
+    for (let i = 1; i < n; i++) out.push(e + ((1 - 2 * e) * i) / n);
+    out.push(1 - e, 1 - e * 0.65, 1 - e * 0.3, 1);
+    return out;
+  };
+  const us = samples(nu, eu);
+  const vs = samples(nv, ev);
+  // quarter-round edge profile
+  const roll = (t: number, e: number) => {
+    const x = Math.min(1, Math.min(t, 1 - t) / e);
+    return 1 - Math.sqrt(Math.max(0, 1 - (1 - x) * (1 - x)));
+  };
+  const pos: number[] = [];
+  const uv: number[] = [];
+  for (const tu of us) {
+    const u = tu * 2 - 1;
+    const a = center + (u * o.arc) / 2;
+    const yT = o.top ? o.top(u) : 0;
+    const yB = -o.len + (o.bot ? o.bot(u) : 0);
+    for (const v of vs) {
+      const drop = thick * Math.max(roll(tu, eu), roll(v, ev));
+      const r = Math.max(0.001, o.r0 + (o.r1 - o.r0) * v + (o.shape ? o.shape(u, v) : 0) - drop);
+      pos.push(Math.sin(a) * r * sx, yT + (yB - yT) * v, Math.cos(a) * r * sz);
+      uv.push(tu, 1 - v);
+    }
+  }
+  const idx: number[] = [];
+  const NV = vs.length;
+  for (let i = 0; i < us.length - 1; i++) {
+    for (let j = 0; j < NV - 1; j++) {
+      const a = i * NV + j;
+      const b = a + 1;
+      const c = a + NV;
+      const d = c + 1;
+      idx.push(a, b, c, c, b, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}

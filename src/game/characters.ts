@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { G, add, bakeBones, bone } from "./build";
+import { G, add, bakeBones, bone, plate } from "./build";
 import type { Materials } from "./materials";
-import { makeLabel } from "./textures";
+import { makeLabel, makeSuitPlateSet } from "./textures";
 import type { EnemyKind } from "./types";
 import type { GunModel } from "./weapons";
 
@@ -55,40 +55,72 @@ const ROLL_Y = 0.6;
 const THIGH = 0.42;
 const SHIN = 0.39;
 
+const sm = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const bump = (x: number, c: number, w: number) => Math.exp(-(((x - c) / w) * ((x - c) / w)));
+
 /**
- * Vanguard-7: a lean human frame in a fitted undersuit, with separate light
- * ceramic plates strapped over the muscle groups rather than a solid shell.
+ * Vanguard-7: a lean human frame in a ribbed undersuit, with individually
+ * sculpted ceramic plates strapped over each muscle group.
  */
 export function createExoSuit(mat: Materials): PlayerRig {
   const group = new THREE.Group();
   const roll = bone(group, "roll", 0, ROLL_Y, 0);
   const hips = bone(roll, "hips", 0, HIP_Y - ROLL_Y, 0);
-  // bone-white painted plate, kept separate from the gunship hull finish
+  // bone-white formed plate with its own per-piece trim texture
+  const suit = makeSuitPlateSet(17, 512);
   const A = mat.armor.clone();
-  A.color.setHex(0xe6e2d8);
-  A.metalness = 0.18;
-  A.roughness = 0.52;
+  A.color.setHex(0xebe7dd);
+  A.map = suit.map ?? null;
+  A.normalMap = suit.normalMap ?? null;
+  A.roughnessMap = suit.roughnessMap ?? null;
+  A.normalScale.set(1.1, 1.1);
+  A.metalness = 0.16;
+  A.roughness = 0.62;
+  A.clearcoat = 0.3;
   const T = mat.armorTrim;
   const U = mat.undersuit;
   const P = mat.polymer;
+  const HALF = Math.PI / 2;
 
-  // pelvis
+  /* pelvis ------------------------------------------------------------ */
   add(G.sph(0.16, 16, 12), U, hips, 0, -0.03, 0, 0, 0, 0, 1.08, 0.76, 0.84);
   add(G.cyl(0.158, 0.165, 0.05, 18), P, hips, 0, 0.075, 0, 0, 0, 0, 1, 1, 0.82);
-  add(G.rbox(0.06, 0.04, 0.03, 0.01), mat.steel, hips, 0, 0.075, 0.134);
-  add(G.rbox(0.12, 0.14, 0.04, 0.02), A, hips, 0, -0.06, 0.122, 0.18);
+  add(G.cyl(0.161, 0.167, 0.012, 18), T, hips, 0, 0.075, 0, 0, 0, 0, 1, 1, 0.82);
+  add(G.rbox(0.07, 0.048, 0.03, 0.01), mat.steel, hips, 0, 0.075, 0.134);
+  add(G.box(0.03, 0.02, 0.008), mat.ember, hips, 0, 0.075, 0.151).castShadow = false;
+  // codpiece and seat plate
+  add(
+    plate({ len: 0.16, r0: 0.168, r1: 0.1, arc: 1.5, sz: 0.84, thick: 0.012, segU: 10, bot: (u) => -0.03 * bump(u, 0, 0.45) + 0.02, shape: (u, v) => 0.006 * bump(u, 0, 0.14) + 0.006 * bump(v, 0.4, 0.3) }),
+    A, hips, 0, 0.048, 0,
+  );
+  add(
+    plate({ len: 0.13, r0: 0.17, r1: 0.15, arc: 2.3, center: Math.PI, sz: 0.84, thick: 0.011, bot: (u) => 0.035 * bump(u, 0, 0.22), shape: (u, v) => 0.008 * bump(Math.abs(u), 0.5, 0.3) * bump(v, 0.5, 0.4) }),
+    A, hips, 0, 0.048, 0,
+  );
   for (const s of [-1, 1]) {
-    add(G.rbox(0.035, 0.15, 0.15, 0.016), A, hips, s * 0.178, -0.045, 0, 0, 0, s * 0.14);
-    add(G.rbox(0.125, 0.11, 0.04, 0.02), A, hips, s * 0.075, -0.05, -0.122, -0.12);
-    add(G.rbox(0.07, 0.085, 0.04, 0.012), P, hips, s * 0.125, 0.035, 0.118, 0, s * 0.4, 0);
-    add(G.rbox(0.07, 0.085, 0.04, 0.012), P, hips, s * 0.11, 0.035, -0.13, 0, s * -0.3, 0);
+    // tassets: hip guards hung from the belt so the thigh can swing under them
+    add(
+      plate({ len: 0.17, r0: 0.118, r1: 0.128, arc: 1.7, center: s * HALF, thick: 0.012, segU: 10, bot: (u) => 0.02 - 0.04 * bump(u, 0, 0.5), shape: (u, v) => 0.005 * bump(u, 0, 0.14) + 0.004 * sm(0.75, 1, v) }),
+      A, hips, s * 0.095, 0.03, 0,
+    );
+    add(G.rbox(0.03, 0.03, 0.05, 0.008), T, hips, s * 0.205, 0.035, 0);
+    add(G.rbox(0.07, 0.085, 0.04, 0.012), P, hips, s * 0.115, 0.03, 0.123, 0, s * 0.4, 0);
+    add(G.rbox(0.072, 0.02, 0.042, 0.006), T, hips, s * 0.115, 0.062, 0.123, 0, s * 0.4, 0);
+    add(G.rbox(0.07, 0.085, 0.04, 0.012), P, hips, s * 0.11, 0.03, -0.134, 0, s * -0.3, 0);
+    add(G.rbox(0.072, 0.02, 0.042, 0.006), T, hips, s * 0.11, 0.062, -0.134, 0, s * -0.3, 0);
   }
-  // frag grenades on the left hip
-  add(G.sph(0.034, 10, 8), mat.gunmetal, hips, 0.19, 0.04, 0.07);
-  add(G.cyl(0.011, 0.011, 0.026, 6), mat.ember, hips, 0.19, 0.078, 0.07);
+  // frag grenades racked on the back of the belt
+  for (const gx of [-0.034, 0.034]) {
+    add(G.sph(0.028, 10, 8), mat.gunmetal, hips, gx, 0.035, -0.158, 0, 0, 0, 1, 1.2, 1);
+    add(G.cyl(0.011, 0.011, 0.02, 6), mat.steel, hips, gx, 0.072, -0.158);
+    add(G.torus(0.029, 0.004, 4, 10), mat.ember, hips, gx, 0.035, -0.158, HALF).castShadow = false;
+  }
 
+  /* torso ------------------------------------------------------------- */
   const spine = bone(hips, "spine", 0, 0.1, 0);
-  // torso: waist tapering out to the ribcage and shoulders, flattened front to back
   const torso = G.lathe("vg-torso2", [
     [0.146, -0.02],
     [0.138, 0.07],
@@ -101,126 +133,260 @@ export function createExoSuit(mat: Materials): PlayerRig {
     [0.054, 0.53],
   ], 22);
   add(torso, U, spine, 0, 0, 0, 0, 0, 0, 1, 1, 0.74);
-  // trapezius running up into the neck
   for (const s of [-1, 1]) add(G.cap(0.048, 0.11, 8), U, spine, s * 0.115, 0.458, -0.012, 0, 0, s * 1.15);
-  // abdominal lames
-  add(G.rbox(0.17, 0.05, 0.03, 0.012), A, spine, 0, 0.05, 0.1, 0.06);
-  add(G.rbox(0.19, 0.052, 0.03, 0.012), A, spine, 0, 0.113, 0.103, 0.02);
-  add(G.rbox(0.22, 0.055, 0.032, 0.012), A, spine, 0, 0.178, 0.113, -0.1);
-  // chest: two pectoral plates split by a dark sternum channel
-  for (const s of [-1, 1]) {
-    add(G.sph(0.115, 16, 12), A, spine, s * 0.09, 0.345, 0.1, -0.12, s * 0.24, 0, 1.0, 0.9, 0.48);
-    // ribs
-    add(G.rbox(0.03, 0.17, 0.17, 0.014), A, spine, s * 0.182, 0.27, 0.0, 0, 0, s * -0.17);
-    // clavicle plate
-    add(G.rbox(0.13, 0.035, 0.12, 0.014), A, spine, s * 0.115, 0.458, 0.045, 0.5, 0, s * -0.22);
+  const swell = (v: number) => 0.04 * bump(v, 0.5, 0.42);
+  // breastplate: pectoral forms, sternum channel, scooped neck and arm openings
+  add(
+    plate({
+      len: 0.225, r0: 0.17, r1: 0.182, arc: 3.0, sz: 0.79, thick: 0.014, segU: 26, segV: 14,
+      shape: (u, v) => swell(v) + 0.021 * bump(Math.abs(u), 0.4, 0.28) * bump(v, 0.44, 0.3) - 0.008 * bump(u, 0, 0.055) * sm(0.05, 0.25, v) + 0.005 * bump(v, 0.9, 0.07),
+      top: (u) => -0.062 * bump(u, 0, 0.3) - 0.055 * sm(0.6, 1, Math.abs(u)),
+      bot: (u) => 0.022 * bump(u, 0, 0.16) + 0.03 * sm(0.6, 1, Math.abs(u)),
+    }),
+    A, spine, 0, 0.455, 0,
+  );
+  // back plate: shoulder-blade forms either side of the spine channel
+  add(
+    plate({
+      len: 0.235, r0: 0.17, r1: 0.18, arc: 3.0, center: Math.PI, sz: 0.77, thick: 0.014, segU: 26, segV: 14,
+      shape: (u, v) => swell(v) + 0.015 * bump(Math.abs(u), 0.42, 0.28) * bump(v, 0.36, 0.3) - 0.007 * bump(u, 0, 0.07),
+      top: (u) => -0.02 * bump(u, 0, 0.3) - 0.055 * sm(0.6, 1, Math.abs(u)),
+      bot: (u) => 0.03 * sm(0.6, 1, Math.abs(u)) - 0.02 * bump(u, 0, 0.3),
+    }),
+    A, spine, 0, 0.455, 0,
+  );
+  // articulated abdominal lames, each overlapping the one below
+  const lames: [number, number, number, number][] = [
+    [0.232, 0.186, 0.168, 3.0],
+    [0.172, 0.168, 0.158, 2.9],
+    [0.112, 0.158, 0.16, 2.8],
+  ];
+  for (const [y, r0, r1, arc] of lames) {
+    add(
+      plate({ len: 0.076, r0, r1, arc, sz: 0.77, thick: 0.01, segV: 4, top: (u) => 0.016 * bump(u, 0, 0.3), bot: (u) => 0.014 * bump(u, 0, 0.3), shape: (u) => 0.004 * bump(u, 0, 0.1) }),
+      A, spine, 0, y, 0,
+    );
   }
-  add(G.rbox(0.03, 0.17, 0.03, 0.01), T, spine, 0, 0.345, 0.143, -0.12);
-  add(G.cyl(0.026, 0.026, 0.02, 14), mat.ember, spine, 0, 0.385, 0.152, Math.PI / 2 - 0.12).castShadow = false;
-  add(G.torus(0.03, 0.007, 6, 16), mat.steel, spine, 0, 0.385, 0.159, -0.12);
-  add(G.box(0.07, 0.02, 0.01), mat.accent, spine, -0.1, 0.4, 0.152, -0.12, -0.24, 0);
-  // gorget
-  add(G.torus(0.082, 0.028, 8, 18), T, spine, 0, 0.5, 0.0, Math.PI / 2);
-  // back plate following the shoulder blades, articulated lumbar ridge below
-  add(G.sph(0.17, 16, 12), A, spine, 0, 0.335, -0.092, 0, 0, 0, 1.06, 1.06, 0.38);
-  for (let i = 0; i < 4; i++) add(G.rbox(0.06 - i * 0.004, 0.04, 0.028, 0.01), T, spine, 0, 0.2 - i * 0.052, -0.115 + i * 0.004);
+  // kidney plates either side of the lumbar spine
+  for (const s of [-1, 1]) {
+    add(
+      plate({ len: 0.16, r0: 0.184, r1: 0.16, arc: 1.15, center: Math.PI + s * 0.8, sz: 0.77, thick: 0.011, segU: 10, top: (u) => -0.02 * u * u, bot: (u) => 0.03 * u * u, shape: (u, v) => 0.005 * bump(v, 0.4, 0.35) }),
+      A, spine, 0, 0.225, 0,
+    );
+  }
+  // lumbar segments
+  for (let i = 0; i < 4; i++) {
+    add(G.rbox(0.07 - i * 0.004, 0.042, 0.03, 0.01), T, spine, 0, 0.2 - i * 0.052, -0.124 + i * 0.006);
+    add(G.rbox(0.02, 0.02, 0.034, 0.005), mat.steel, spine, 0, 0.2 - i * 0.052, -0.127 + i * 0.006);
+  }
+  // chest core, unit bar, side closures
+  add(G.cyl(0.024, 0.024, 0.016, 14), mat.ember, spine, 0, 0.392, 0.166, HALF - 0.1).castShadow = false;
+  add(G.torus(0.029, 0.007, 6, 16), mat.steel, spine, 0, 0.392, 0.17, -0.1);
+  add(G.box(0.06, 0.018, 0.008), mat.accent, spine, -0.098, 0.4, 0.158, -0.1, -0.5, 0);
+  for (const s of [-1, 1]) {
+    for (const y of [0.3, 0.36]) {
+      add(G.rbox(0.014, 0.03, 0.1, 0.005), P, spine, s * 0.207, y, 0);
+      add(G.rbox(0.016, 0.022, 0.03, 0.004), mat.steel, spine, s * 0.21, y, 0.01);
+    }
+    // feed hose from the pack round to the chest
+    const hose = add(G.torus(0.14, 0.011, 6, 14, Math.PI * 0.75), U, spine, s * 0.06, 0.25, -0.02);
+    hose.rotation.set(HALF, 0, s > 0 ? -0.3 : Math.PI * 0.25 + 0.3);
+  }
+  // gorget, neck seal and a standing rear collar
+  add(G.torus(0.082, 0.028, 8, 18), T, spine, 0, 0.5, 0.0, HALF);
+  add(G.torus(0.066, 0.012, 6, 16), U, spine, 0, 0.528, 0.0, HALF);
+  add(
+    plate({ len: 0.075, r0: 0.082, r1: 0.1, arc: 2.6, center: Math.PI, sz: 0.95, thick: 0.009, segV: 4, top: (u) => -0.03 * u * u }),
+    A, spine, 0, 0.575, 0,
+  );
   // compact life-support pack: the part the chase camera actually stares at
-  add(G.rbox(0.21, 0.23, 0.08, 0.03), T, spine, 0, 0.365, -0.178);
-  add(G.rbox(0.15, 0.16, 0.03, 0.014), A, spine, 0, 0.385, -0.225);
-  add(G.box(0.075, 0.012, 0.01), mat.ember, spine, 0, 0.325, -0.242).castShadow = false;
+  add(G.rbox(0.21, 0.23, 0.08, 0.03), T, spine, 0, 0.365, -0.2);
+  add(G.rbox(0.15, 0.16, 0.03, 0.014), A, spine, 0, 0.385, -0.247);
+  add(G.rbox(0.19, 0.03, 0.07, 0.01), mat.gunmetal, spine, 0, 0.49, -0.2);
+  add(G.box(0.075, 0.012, 0.01), mat.ember, spine, 0, 0.3, -0.243).castShadow = false;
+  for (let i = -2; i <= 2; i++) add(G.box(0.01, 0.03, 0.008), mat.gunmetal, spine, i * 0.02, 0.273, -0.242);
   for (const s of [-1, 1]) {
-    add(G.cyl(0.026, 0.02, 0.085, 10), mat.gunmetal, spine, s * 0.072, 0.235, -0.178, 0.12);
-    add(G.cyl(0.015, 0.015, 0.012, 8), mat.ember, spine, s * 0.072, 0.19, -0.183, 0.12).castShadow = false;
-    add(G.rbox(0.02, 0.12, 0.05, 0.008), mat.gunmetal, spine, s * 0.114, 0.38, -0.185);
-    // pack harness over the shoulders
+    add(G.cyl(0.027, 0.02, 0.09, 10), mat.gunmetal, spine, s * 0.074, 0.232, -0.2, 0.12);
+    add(G.torus(0.024, 0.005, 5, 10), mat.steel, spine, s * 0.074, 0.26, -0.197, HALF + 0.12);
+    add(G.cyl(0.015, 0.015, 0.012, 8), mat.ember, spine, s * 0.074, 0.186, -0.206, 0.12).castShadow = false;
+    add(G.rbox(0.02, 0.13, 0.055, 0.008), mat.gunmetal, spine, s * 0.114, 0.38, -0.205);
+    add(G.cyl(0.018, 0.018, 0.05, 8), mat.steel, spine, s * 0.085, 0.5, -0.2, 0, 0, HALF);
     const strap = add(G.torus(0.118, 0.012, 5, 12, Math.PI * 0.9), P, spine, s * 0.105, 0.4, 0.0);
-    strap.rotation.set(0, Math.PI / 2, 0.15);
-    // pauldrons: small and close to the deltoid
-    add(G.sph(0.092, 14, 10), A, spine, s * 0.252, 0.45, 0, 0, 0, s * -0.3, 1.0, 0.78, 1.14);
-    add(G.rbox(0.075, 0.022, 0.17, 0.01), T, spine, s * 0.272, 0.39, 0, 0, 0, s * -0.42);
+    strap.rotation.set(0, HALF, 0.15);
+    // pauldron: a domed cap with a second lame beneath it
+    add(
+      plate({ len: 0.125, r0: 0.012, r1: 0.03, arc: 3.1, center: s * HALF, sz: 1.2, thick: 0.012, segU: 14, bot: (u) => 0.03 * u * u - 0.014, shape: (u, v) => 0.06 * Math.sqrt(v) + 0.005 * bump(u, 0, 0.1) * sm(0.2, 0.5, v) }),
+      A, spine, s * 0.212, 0.518, 0, 0, 0, s * -0.12,
+    );
+    add(
+      plate({ len: 0.07, r0: 0.086, r1: 0.094, arc: 2.3, center: s * HALF, sz: 1.15, thick: 0.01, segV: 4, bot: (u) => 0.022 * u * u - 0.012 }),
+      A, spine, s * 0.214, 0.412, 0, 0, 0, s * -0.1,
+    );
+    add(G.cyl(0.012, 0.012, 0.01, 8), mat.steel, spine, s * 0.3, 0.44, 0.07, 0, 0, HALF);
+    add(G.cyl(0.012, 0.012, 0.01, 8), mat.steel, spine, s * 0.3, 0.44, -0.07, 0, 0, HALF);
   }
-  add(G.box(0.018, 0.075, 0.045), mat.accent, spine, -0.33, 0.44, 0, 0, 0, 0.32);
-  add(G.cyl(0.004, 0.003, 0.24, 5), mat.gunmetal, spine, 0.09, 0.58, -0.19, -0.12);
+  add(G.box(0.012, 0.06, 0.05), mat.accent, spine, -0.31, 0.445, 0, 0, 0, 0.2);
+  add(G.cyl(0.004, 0.003, 0.24, 5), mat.gunmetal, spine, 0.09, 0.6, -0.21, -0.12);
   const tag = new THREE.Mesh(
     new THREE.PlaneGeometry(0.1, 0.05),
     new THREE.MeshStandardMaterial({ map: makeLabel("V-07", "#2a2d33", null, 128, 64), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }),
   );
-  tag.position.set(0, 0.405, -0.2405);
+  tag.position.set(0, 0.41, -0.2625);
   tag.rotation.y = Math.PI;
   tag.userData.keep = true;
   spine.add(tag);
 
+  /* head -------------------------------------------------------------- */
   const head = bone(spine, "head", 0, 0.5, 0.008);
   add(G.cyl(0.048, 0.056, 0.1, 12), U, head, 0, 0.02, 0);
-  // helmet shell, dark faceplate and a thin sensor line across the eyes
-  add(G.sph(0.118, 22, 16), A, head, 0, 0.135, -0.004, 0, 0, 0, 0.94, 1.04, 1.1);
-  add(G.sph(0.1, 18, 14), mat.gunmetal, head, 0, 0.126, 0.052, 0.1, 0, 0, 0.9, 0.84, 0.72);
+  add(G.sph(0.118, 24, 18), A, head, 0, 0.135, -0.004, 0, 0, 0, 0.94, 1.04, 1.1);
+  add(G.sph(0.1, 20, 14), mat.gunmetal, head, 0, 0.126, 0.052, 0.1, 0, 0, 0.9, 0.84, 0.72);
   const visor = add(G.torus(0.095, 0.008, 6, 18, Math.PI * 0.62), mat.visor, head, 0, 0.15, 0.036);
-  visor.rotation.set(Math.PI / 2, 0, Math.PI * 0.19);
+  visor.rotation.set(HALF, 0, Math.PI * 0.19);
   visor.castShadow = false;
-  add(G.rbox(0.11, 0.045, 0.06, 0.02), A, head, 0, 0.05, 0.088, 0.25);
-  add(G.rbox(0.026, 0.018, 0.2, 0.008), T, head, 0, 0.256, -0.012);
+  // brow, jaw guard and flared neck guard
+  add(
+    plate({ len: 0.05, r0: 0.11, r1: 0.123, arc: 2.5, sz: 1.12, thick: 0.009, segV: 4, bot: (u) => -0.014 * bump(u, 0, 0.5) + 0.02 * sm(0.6, 1, Math.abs(u)) }),
+    A, head, 0, 0.212, -0.004,
+  );
+  add(
+    plate({ len: 0.07, r0: 0.106, r1: 0.078, arc: 2.7, sz: 1.12, thick: 0.01, segV: 5, top: (u) => 0.04 * sm(0.4, 1, Math.abs(u)) - 0.012, bot: (u) => 0.012 * u * u, shape: (u, v) => 0.007 * bump(u, 0, 0.16) + 0.004 * bump(v, 0.3, 0.3) }),
+    A, head, 0, 0.09, -0.004,
+  );
+  add(
+    plate({ len: 0.085, r0: 0.112, r1: 0.128, arc: 2.9, center: Math.PI, sz: 1.1, thick: 0.01, segV: 5, top: (u) => 0.02 * u * u, bot: (u) => 0.02 * u * u, shape: (u, v) => 0.004 * bump(v, 0.5, 0.2) }),
+    A, head, 0, 0.1, -0.004,
+  );
+  add(G.rbox(0.026, 0.018, 0.21, 0.008), T, head, 0, 0.257, -0.012);
+  add(G.rbox(0.05, 0.012, 0.012, 0.004), mat.gunmetal, head, 0, 0.062, 0.118, 0.3);
+  add(G.rbox(0.05, 0.012, 0.012, 0.004), mat.gunmetal, head, 0, 0.044, 0.112, 0.3);
   for (const s of [-1, 1]) {
-    add(G.cyl(0.03, 0.03, 0.026, 12), mat.steel, head, s * 0.108, 0.125, -0.008, 0, 0, Math.PI / 2);
+    add(G.cyl(0.032, 0.032, 0.026, 12), mat.steel, head, s * 0.108, 0.125, -0.008, 0, 0, HALF);
+    add(G.cyl(0.018, 0.018, 0.032, 10), mat.gunmetal, head, s * 0.108, 0.125, -0.008, 0, 0, HALF);
     add(G.rbox(0.022, 0.04, 0.05, 0.008), mat.gunmetal, head, s * 0.074, 0.058, 0.098, 0, s * 0.5, 0);
-    add(G.rbox(0.02, 0.07, 0.1, 0.008), T, head, s * 0.103, 0.075, -0.02, 0, 0, s * 0.12);
+    add(G.rbox(0.014, 0.05, 0.03, 0.005), T, head, s * 0.112, 0.175, -0.03, 0.3);
+    add(G.box(0.006, 0.006, 0.03), mat.ember, head, s * 0.086, 0.215, 0.07, 0, s * 0.6, 0).castShadow = false;
   }
-  add(G.box(0.04, 0.012, 0.01), mat.ember, head, 0, 0.11, -0.132).castShadow = false;
-  add(G.cyl(0.004, 0.003, 0.14, 5), mat.gunmetal, head, 0.108, 0.21, -0.03, -0.15);
+  add(G.box(0.04, 0.012, 0.01), mat.ember, head, 0, 0.13, -0.136).castShadow = false;
+  add(G.cyl(0.004, 0.003, 0.14, 5), mat.gunmetal, head, 0.112, 0.25, -0.03, -0.15);
 
+  /* arms -------------------------------------------------------------- */
   const mkArm = (s: number): Arm => {
     const shoulder = new THREE.Vector3(s * 0.232, 0.43, 0);
     const upper = bone(spine, s > 0 ? "armL" : "armR", shoulder.x, shoulder.y, shoulder.z);
     add(G.sph(0.062, 12, 10), U, upper, 0, 0, 0);
     add(G.cyl(0.056, 0.045, 0.26, 12), U, upper, 0, -0.16, 0);
-    add(G.cyl(0.064, 0.056, 0.13, 12), A, upper, 0, -0.14, 0);
-    add(G.cyl(0.058, 0.057, 0.016, 12), T, upper, 0, -0.213, 0);
+    add(G.sph(0.05, 10, 8), U, upper, 0, -0.13, 0.01, 0, 0, 0, 1, 1.8, 1.05);
+    add(
+      plate({ len: 0.165, r0: 0.069, r1: 0.059, arc: 3.4, center: s * HALF, thick: 0.011, segU: 12, top: (u) => 0.022 - 0.035 * u * u, bot: (u) => 0.022 * u * u - 0.012 * bump(u, 0, 0.4), shape: (u, v) => 0.005 * bump(u, 0, 0.12) + 0.004 * bump(v, 0.4, 0.3) }),
+      A, upper, 0, -0.065, 0,
+    );
+    add(G.cyl(0.05, 0.049, 0.014, 12), P, upper, 0, -0.255, 0);
     const lower = bone(upper, "fore", 0, -UPPER, 0);
     add(G.sph(0.047, 12, 8), U, lower, 0, 0, 0);
-    add(G.sph(0.044, 10, 8), A, lower, 0, 0.0, -0.026, 0, 0, 0, 0.95, 1.1, 0.6);
+    add(G.sph(0.046, 12, 10), A, lower, 0, 0.0, -0.03, 0, 0, 0, 0.95, 1.15, 0.62);
     add(G.cyl(0.046, 0.035, 0.25, 12), U, lower, 0, -0.14, 0);
-    // vambrace
-    add(G.cyl(0.056, 0.044, 0.17, 12), A, lower, 0, -0.14, 0);
-    add(G.cyl(0.046, 0.044, 0.02, 12), T, lower, 0, -0.235, 0);
-    add(G.box(0.01, 0.07, 0.024), mat.ember, lower, s * 0.052, -0.14, 0).castShadow = false;
-    // glove
-    add(G.rbox(0.062, 0.085, 0.072, 0.024), P, lower, 0, -LOWER + 0.012, 0);
-    add(G.rbox(0.058, 0.035, 0.02, 0.008), A, lower, 0, -LOWER + 0.03, 0.038);
+    // vambrace: flared at the elbow, ridged, open along the inside of the arm
+    const vc = s * 2.0;
+    add(
+      plate({ len: 0.195, r0: 0.06, r1: 0.047, arc: 4.5, center: vc, thick: 0.01, segU: 18, top: (u) => 0.03 * bump(u, 0, 0.4) - 0.01, bot: (u) => 0.01 * u * u, shape: (u, v) => 0.008 * (1 - sm(0, 0.25, v)) + 0.005 * bump(u, 0, 0.11) + 0.003 * sm(0.85, 1, v) }),
+      A, lower, 0, -0.05, 0,
+    );
+    add(G.box(0.02, 0.065, 0.006), mat.ember, lower, Math.sin(vc) * 0.059, -0.14, Math.cos(vc) * 0.059, 0, vc, 0).castShadow = false;
+    add(G.cyl(0.043, 0.041, 0.022, 12), T, lower, 0, -0.262, 0);
+    // glove: palm, knuckle guard, curled fingers and thumb
+    const hy = -LOWER + 0.008;
+    add(G.rbox(0.066, 0.07, 0.036, 0.014), P, lower, 0, hy, 0);
+    add(G.rbox(0.058, 0.042, 0.012, 0.005), A, lower, 0, hy + 0.008, -0.022);
+    add(G.rbox(0.064, 0.016, 0.02, 0.006), T, lower, 0, hy - 0.03, -0.014);
+    for (let i = 0; i < 4; i++) {
+      const fx = (i - 1.5) * 0.0165;
+      add(G.rbox(0.0145, 0.04, 0.018, 0.006), P, lower, fx, hy - 0.048, 0.006, 0.7);
+      add(G.rbox(0.0135, 0.032, 0.016, 0.005), P, lower, fx, hy - 0.062, 0.03, 1.9);
+    }
+    add(G.rbox(0.018, 0.045, 0.02, 0.007), P, lower, s * -0.04, hy - 0.012, 0.014, 0.5, 0, s * 0.5);
     return { upper, lower, shoulder };
   };
   const armL = mkArm(1);
   const armR = mkArm(-1);
 
+  /* legs -------------------------------------------------------------- */
   const mkLeg = (s: number): Leg => {
     const thigh = bone(hips, s > 0 ? "legL" : "legR", s * 0.1, -0.05, 0);
     add(G.sph(0.1, 12, 10), U, thigh, 0, -0.01, 0);
     add(G.cyl(0.1, 0.068, 0.38, 14), U, thigh, 0, -0.21, 0);
-    // quad plate, outer plate and a tactical strap
-    add(G.cyl(0.106, 0.084, 0.21, 14), A, thigh, 0, -0.2, 0);
-    add(G.cyl(0.087, 0.085, 0.018, 14), T, thigh, 0, -0.31, 0);
-    add(G.cyl(0.101, 0.099, 0.02, 14), P, thigh, 0, -0.075, 0);
+    // cuisse: rises over the hip on the outside, cut away at the groin,
+    // swells over the quad and comes to a point above the knee
+    add(
+      plate({
+        len: 0.27, r0: 0.111, r1: 0.084, arc: 3.7, center: s * 0.3, thick: 0.013, segU: 22, segV: 12,
+        top: (u) => 0.05 * sm(-0.3, 0.9, u * s) - 0.03 * sm(0.2, 1, -u * s),
+        bot: (u) => 0.032 - 0.06 * bump(u, 0, 0.5),
+        shape: (u, v) => 0.01 * bump(v, 0.32, 0.3) * bump(u, 0, 0.65) + 0.005 * bump(u, 0, 0.1) * sm(0.05, 0.3, v) + 0.003 * sm(0.88, 1, v),
+      }),
+      A, thigh, 0, -0.065, 0,
+    );
+    // hamstring plate
+    add(
+      plate({ len: 0.2, r0: 0.105, r1: 0.081, arc: 2.0, center: Math.PI, thick: 0.01, segU: 12, top: (u) => -0.025 * u * u, bot: (u) => 0.035 * u * u, shape: (u, v) => 0.007 * bump(v, 0.4, 0.35) * bump(u, 0, 0.6) }),
+      A, thigh, 0, -0.11, 0,
+    );
+    add(G.cyl(0.101, 0.099, 0.018, 14), P, thigh, 0, -0.045, 0);
+    add(G.rbox(0.03, 0.026, 0.024, 0.005), mat.steel, thigh, s * 0.07, -0.045, 0.072, 0, s * 0.75, 0);
     if (s < 0) {
       // sidearm holster on the right leg
-      add(G.rbox(0.035, 0.15, 0.085, 0.012), P, thigh, s * 0.112, -0.2, 0.005);
-      add(G.rbox(0.028, 0.05, 0.1, 0.01), mat.gunmetal, thigh, s * 0.116, -0.115, 0.012);
+      add(G.rbox(0.035, 0.16, 0.085, 0.012), P, thigh, s * 0.118, -0.205, 0.005);
+      add(G.rbox(0.028, 0.05, 0.1, 0.01), mat.gunmetal, thigh, s * 0.122, -0.115, 0.012);
+      add(G.rbox(0.03, 0.03, 0.03, 0.006), mat.steel, thigh, s * 0.122, -0.095, -0.03);
+      add(G.rbox(0.04, 0.018, 0.09, 0.005), T, thigh, s * 0.118, -0.24, 0.005);
     } else {
-      add(G.rbox(0.035, 0.085, 0.06, 0.012), P, thigh, s * 0.108, -0.21, 0.0);
+      add(G.rbox(0.035, 0.09, 0.065, 0.012), P, thigh, s * 0.114, -0.21, 0.0);
+      add(G.rbox(0.038, 0.02, 0.068, 0.005), T, thigh, s * 0.114, -0.175, 0.0);
     }
     const knee = bone(thigh, "knee", 0, -THIGH, 0);
     add(G.sph(0.068, 12, 8), U, knee, 0, 0, 0);
-    add(G.sph(0.066, 12, 10), A, knee, 0, 0.0, 0.04, 0, 0, 0, 0.98, 1.22, 0.62);
+    // poleyn: domed cap with a centre keel, pivot discs either side
+    add(
+      plate({ len: 0.14, r0: 0.075, r1: 0.073, arc: 2.4, thick: 0.012, segU: 12, top: (u) => -0.032 * u * u, bot: (u) => 0.032 * u * u, shape: (u, v) => 0.021 * bump(u, 0, 0.55) * bump(v, 0.5, 0.38) + 0.006 * bump(u, 0, 0.12) }),
+      A, knee, 0, 0.068, 0,
+    );
+    for (const k of [-1, 1]) {
+      add(G.cyl(0.028, 0.028, 0.014, 12), T, knee, k * 0.068, 0, 0, 0, 0, HALF);
+      add(G.cyl(0.011, 0.011, 0.02, 8), mat.steel, knee, k * 0.07, 0, 0, 0, 0, HALF);
+    }
     add(G.cyl(0.066, 0.046, 0.34, 12), U, knee, 0, -0.19, 0);
-    // calf muscle
     add(G.sph(0.062, 10, 8), U, knee, 0, -0.13, -0.024, 0, 0, 0, 0.95, 1.7, 0.9);
-    // greave
-    add(G.cyl(0.074, 0.056, 0.23, 14), A, knee, 0, -0.205, 0.004);
-    add(G.rbox(0.05, 0.2, 0.03, 0.012), A, knee, 0, -0.2, 0.058, -0.06);
-    add(G.cyl(0.054, 0.06, 0.05, 12), T, knee, 0, -0.35, 0);
+    // greave: peaked under the knee, a sharp shin crest, flared over the ankle
+    add(
+      plate({
+        len: 0.285, r0: 0.079, r1: 0.064, arc: 3.5, thick: 0.013, segU: 22, segV: 12,
+        top: (u) => 0.038 * bump(u, 0, 0.38) - 0.01,
+        bot: (u) => -0.024 * bump(u, 0, 0.45) + 0.014 * u * u,
+        shape: (u, v) => 0.012 * bump(u, 0, 0.12) * sm(0, 0.12, v) * (1 - 0.5 * v) + 0.007 * (1 - sm(0, 0.2, v)) + 0.005 * sm(0.8, 1, v) + 0.004 * bump(Math.abs(u), 0.7, 0.2) * bump(v, 0.3, 0.3),
+      }),
+      A, knee, 0, -0.07, 0,
+    );
+    // calf plate with an Achilles cut-out
+    add(
+      plate({ len: 0.21, r0: 0.089, r1: 0.065, arc: 2.5, center: Math.PI, thick: 0.011, segU: 14, top: (u) => -0.028 * u * u, bot: (u) => 0.06 * bump(u, 0, 0.45), shape: (u, v) => 0.013 * bump(v, 0.36, 0.3) * bump(u, 0, 0.7) }),
+      A, knee, 0, -0.055, 0,
+    );
+    for (const k of [-1, 1]) add(G.rbox(0.012, 0.022, 0.04, 0.004), P, knee, k * 0.068, -0.15, -0.012);
+    add(G.cyl(0.054, 0.06, 0.045, 12), T, knee, 0, -0.352, 0);
     const foot = bone(knee, "foot", 0, -SHIN, 0);
-    add(G.sph(0.048, 10, 8), T, foot, 0, 0.0, 0);
-    add(G.rbox(0.1, 0.075, 0.25, 0.032), T, foot, 0, -0.035, 0.048);
-    add(G.rbox(0.102, 0.05, 0.08, 0.022), A, foot, 0, -0.038, 0.14);
-    add(G.box(0.104, 0.018, 0.26), mat.rubber, foot, 0, -0.075, 0.048);
+    add(G.sph(0.05, 10, 8), U, foot, 0, 0.0, 0);
+    add(G.rbox(0.098, 0.07, 0.24, 0.03), T, foot, 0, -0.033, 0.05);
+    add(G.sph(0.052, 14, 10), A, foot, 0, -0.04, 0.135, 0, 0, 0, 1.0, 0.64, 1.25);
+    add(G.rbox(0.072, 0.018, 0.09, 0.008), A, foot, 0, 0.006, 0.065, 0.38);
+    add(G.rbox(0.092, 0.06, 0.05, 0.02), A, foot, 0, -0.028, -0.064);
+    for (const k of [-1, 1]) {
+      add(G.cyl(0.024, 0.024, 0.012, 10), A, foot, k * 0.052, -0.004, -0.004, 0, 0, HALF);
+      add(G.rbox(0.008, 0.016, 0.1, 0.003), P, foot, k * 0.05, -0.03, 0.06);
+    }
+    // sole: separate heel and forefoot blocks
+    add(G.box(0.106, 0.02, 0.15), mat.rubber, foot, 0, -0.078, 0.098);
+    add(G.box(0.1, 0.03, 0.07), mat.rubber, foot, 0, -0.073, -0.04);
+    add(G.box(0.088, 0.012, 0.07), mat.rubber, foot, 0, -0.068, 0.0);
     return { thigh, knee, foot };
   };
   const legL = mkLeg(1);
