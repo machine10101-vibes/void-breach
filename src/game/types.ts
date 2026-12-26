@@ -126,6 +126,8 @@ export type ControlsProbe = {
   state?: () => Record<string, unknown>;
   spawn?: (kind: EnemyKind, x: number, z: number) => void;
   zoom?: (f: number) => void;
+  /** Camera override relative to the player: [x, y, z, lookX, lookY, lookZ], or null. */
+  view?: (v: number[] | null) => void;
 };
 
 declare global {

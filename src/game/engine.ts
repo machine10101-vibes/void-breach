@@ -255,6 +255,7 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
   const held = { fire: false, sprint: false, dodge: false, frag: false, overdrive: false, cleave: false, reload: false, ads: false };
   const params = new URLSearchParams(window.location.search);
   let qaZoom = 1;
+  let qaView: number[] | null = null;
   const isMobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 820;
 
   let save: SaveData = loadSave();
@@ -563,6 +564,10 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
     camSnap = false;
     camera.position.copy(camPivot).addScaledVector(viewDir, -boomCur);
     camera.lookAt(tmpV.copy(camPivot).addScaledVector(viewDir, 30));
+    if (qaView) {
+      camera.position.set(px + qaView[0], qaView[1], pz + qaView[2]);
+      camera.lookAt(px + qaView[3], qaView[4], pz + qaView[5]);
+    }
     const shake = trauma * trauma;
     const nt = performance.now() * 0.06;
     camera.position.x += Math.sin(nt * 2.31) * shake * 0.14;
@@ -2285,6 +2290,9 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
     spawn: (kind, x, z) => spawnEnemy(kind, x, z, "qa"),
     zoom: (f) => {
       qaZoom = f;
+    },
+    view: (v) => {
+      qaView = v;
     },
     state: () => ({
       phase,

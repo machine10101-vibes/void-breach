@@ -8,6 +8,9 @@ import {
   makeShadeSkin,
   makeChitinSet,
   makeBoneSet,
+  makeGunSteelSet,
+  makeGunPolymerSet,
+  makeWoodSet,
   makeStorefront,
   normalFromImage,
   type FacadeStyle,
@@ -28,6 +31,10 @@ export type Materials = {
   steel: THREE.MeshStandardMaterial;
   gunmetal: THREE.MeshStandardMaterial;
   polymer: THREE.MeshStandardMaterial;
+  gunSteel: THREE.MeshStandardMaterial;
+  gunPolymer: THREE.MeshStandardMaterial;
+  gunWood: THREE.MeshStandardMaterial;
+  gunDark: THREE.MeshStandardMaterial;
   armor: THREE.MeshPhysicalMaterial;
   armorTrim: THREE.MeshStandardMaterial;
   undersuit: THREE.MeshStandardMaterial;
@@ -223,6 +230,36 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     roughnessMap: armorSet.roughnessMap,
   });
   const polymer = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.72, metalness: 0.08 });
+  const gunSteelSet = makeGunSteelSet(61, S(256));
+  const gunSteel = new THREE.MeshStandardMaterial({
+    color: 0x8b9098,
+    map: gunSteelSet.map,
+    normalMap: gunSteelSet.normalMap,
+    normalScale: new THREE.Vector2(0.3, 0.3),
+    roughnessMap: gunSteelSet.roughnessMap,
+    roughness: 1,
+    metalness: 0.82,
+    envMapIntensity: 1.4,
+  });
+  const gunPolySet = makeGunPolymerSet(67, S(256));
+  const gunPolymer = new THREE.MeshStandardMaterial({
+    color: 0x4a4b4f,
+    map: gunPolySet.map,
+    normalMap: gunPolySet.normalMap,
+    roughnessMap: gunPolySet.roughnessMap,
+    roughness: 1,
+    metalness: 0.04,
+  });
+  const woodSet = makeWoodSet(71, S(256));
+  const gunWood = new THREE.MeshStandardMaterial({
+    color: 0x9a5a32,
+    map: woodSet.map,
+    normalMap: woodSet.normalMap,
+    roughnessMap: woodSet.roughnessMap,
+    roughness: 1,
+    metalness: 0,
+  });
+  const gunDark = new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.9, metalness: 0.2 });
 
   const armor = new THREE.MeshPhysicalMaterial({
     color: 0x9aa1ab,
@@ -318,6 +355,10 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     steel,
     gunmetal,
     polymer,
+    gunSteel,
+    gunPolymer,
+    gunWood,
+    gunDark,
     armor,
     armorTrim,
     undersuit,

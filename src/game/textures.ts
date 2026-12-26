@@ -955,6 +955,73 @@ export function makeBoneSet(seed: number, size: number): SurfaceSet {
   };
 }
 
+/** Parkerized gun steel: matte phosphate grain, holster wear polished through on the high spots, fine scratches. */
+export function makeGunSteelSet(seed: number, size: number): SurfaceSet {
+  const r = rng(seed);
+  const n = new TileNoise(seed);
+  const m = new TileNoise(seed + 4);
+  const alb = mkCanvas(size, size);
+  const hgt = mkCanvas(size, size);
+  const rgh = mkCanvas(size, size);
+  const worn = (u: number, v: number) => Math.max(0, Math.min(1, (m.fbm(u, v, 4, 4) - 0.56) * 5));
+  fillNoise(alb, (u, v) => 0.5 + (n.fbm(u, v, 64, 2) - 0.5) * 0.06 + (m.fbm(u + 0.3, v, 6, 3) - 0.5) * 0.12 + worn(u, v) * 0.36);
+  fillNoise(rgh, (u, v) => 0.66 + (n.fbm(u, v, 48, 2) - 0.5) * 0.2 - worn(u, v) * 0.36);
+  fillNoise(hgt, (u, v) => 0.5 + (n.fbm(u, v, 96, 2) - 0.5) * 0.1);
+  const a = alb.getContext("2d")!;
+  const q = rgh.getContext("2d")!;
+  for (let i = 0; i < 110; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const len = (3 + r() * r() * 70) * (size / 256);
+    const ang = (r() - 0.5) * 0.5 + (r() < 0.5 ? 0 : Math.PI / 2);
+    for (const [ctx, style] of [
+      [a, `rgba(215,220,228,${0.1 + r() * 0.3})`],
+      [q, "rgba(60,60,60,0.5)"],
+    ] as const) {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = 0.6 + r() * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+  }
+  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 0.8), roughnessMap: canvasTex(rgh) };
+}
+
+/** Moulded weapon polymer: fine pebbled grain with shiny rub marks. */
+export function makeGunPolymerSet(seed: number, size: number): SurfaceSet {
+  const n = new TileNoise(seed);
+  const m = new TileNoise(seed + 6);
+  const cells = cellField(size, 64, seed + 2);
+  const alb = mkCanvas(size, size);
+  const hgt = mkCanvas(size, size);
+  const rgh = mkCanvas(size, size);
+  const rub = (u: number, v: number) => Math.max(0, Math.min(1, (m.fbm(u, v, 3, 3) - 0.58) * 6));
+  fillNoise(hgt, (u, v) => 0.3 + Math.min(1, cells.edge(u, v) * 3) * 0.5 + (n.fbm(u, v, 60, 2) - 0.5) * 0.2);
+  fillNoise(alb, (u, v) => 0.5 + (m.fbm(u + 0.1, v, 7, 3) - 0.5) * 0.24 + rub(u, v) * 0.2 - (1 - Math.min(1, cells.edge(u, v) * 3)) * 0.12);
+  fillNoise(rgh, (u, v) => 0.78 + (n.fbm(u, v, 30, 2) - 0.5) * 0.16 - rub(u, v) * 0.34);
+  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 1.0), roughnessMap: canvasTex(rgh) };
+}
+
+/** Oiled walnut: long wandering grain, dark pores, handling shine. */
+export function makeWoodSet(seed: number, size: number): SurfaceSet {
+  const n = new TileNoise(seed);
+  const m = new TileNoise(seed + 3);
+  const alb = mkCanvas(size, size);
+  const hgt = mkCanvas(size, size);
+  const rgh = mkCanvas(size, size);
+  const grain = (u: number, v: number) => {
+    const w = v + (m.fbm(u * 0.25, v, 3, 2) - 0.5) * 0.22;
+    return 0.5 + 0.5 * Math.sin(w * Math.PI * 2 * 7 + n.fbm(u * 0.3, v, 6, 2) * 2);
+  };
+  const pore = (u: number, v: number) => Math.pow(n.fbm(u * 0.12, v, 70, 2), 4);
+  fillNoise(alb, (u, v) => 0.44 + grain(u, v) * 0.28 + (m.fbm(u * 0.3, v, 6, 3) - 0.5) * 0.16 - pore(u, v) * 1.2);
+  fillNoise(hgt, (u, v) => 0.5 + grain(u, v) * 0.12 - pore(u, v) * 1.4);
+  fillNoise(rgh, (u, v) => 0.4 + (1 - grain(u, v)) * 0.14 + pore(u, v) * 1.2 + (m.fbm(u + 0.6, v, 4, 2) - 0.5) * 0.2);
+  return { map: canvasTex(alb, { srgb: true }), normalMap: normalFromCanvas(hgt, 1.5), roughnessMap: canvasTex(rgh) };
+}
+
 /** Corrugated sheet (containers, shutters). */
 export function makeCorrugated(size: number, ribs: number): SurfaceSet {
   const hgt = mkCanvas(size, size);
