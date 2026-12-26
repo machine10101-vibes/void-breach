@@ -254,6 +254,7 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
   const touch = { mx: 0, my: 0, lookX: 0, lookY: 0 };
   const held = { fire: false, sprint: false, dodge: false, frag: false, overdrive: false, cleave: false, reload: false, ads: false };
   const params = new URLSearchParams(window.location.search);
+  let qaZoom = 1;
   const isMobile = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 820;
 
   let save: SaveData = loadSave();
@@ -568,7 +569,7 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
     camera.position.y += Math.cos(nt * 1.94) * shake * 0.12;
     camera.rotation.z += Math.sin(nt * 1.1) * shake * 0.025;
     const sprintFov = held.sprint || keySet().has("ShiftLeft") ? Math.min(1, Math.hypot(velX, velZ) / SPRINT) * 5 : 0;
-    const targetFov = THREE.MathUtils.lerp(CAM_FOV + sprintFov, CAM_FOV_ADS, adsT) * (portrait ? 1.22 : 1);
+    const targetFov = THREE.MathUtils.lerp(CAM_FOV + sprintFov, CAM_FOV_ADS, adsT) * (portrait ? 1.22 : 1) * qaZoom;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, 10 * dt);
       camera.updateProjectionMatrix();
@@ -2282,6 +2283,9 @@ export function mountGame(canvas: HTMLCanvasElement, onHud: (h: HudSnapshot) => 
       pitch = p;
     },
     spawn: (kind, x, z) => spawnEnemy(kind, x, z, "qa"),
+    zoom: (f) => {
+      qaZoom = f;
+    },
     state: () => ({
       phase,
       hp,

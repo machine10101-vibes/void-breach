@@ -374,6 +374,11 @@ export type PlateOpts = {
   /** Height offsets that contour the top and bottom edges. */
   top?: (u: number) => number;
   bot?: (u: number) => number;
+  /** Explicit crease positions (u in -1..1, v in 0..1): the surface is flat between them. */
+  u?: number[];
+  v?: number[];
+  /** Hard-edged facets with a single chamfer instead of a rolled edge. */
+  flat?: boolean;
 };
 
 /**
@@ -397,8 +402,13 @@ export function plate(o: PlateOpts) {
     out.push(1 - e, 1 - e * 0.65, 1 - e * 0.3, 1);
     return out;
   };
-  const us = samples(nu, eu);
-  const vs = samples(nv, ev);
+  const creased = (list: number[] | undefined, n: number, e: number) => {
+    if (!list && !o.flat) return samples(n, e);
+    const inner = list ?? Array.from({ length: n + 1 }, (_, i) => i / n);
+    return [0, e, ...inner.filter((t) => t > e * 1.6 && t < 1 - e * 1.6), 1 - e, 1];
+  };
+  const us = creased(o.u?.map((x) => (x + 1) / 2), nu, eu);
+  const vs = creased(o.v, nv, ev);
   // quarter-round edge profile
   const roll = (t: number, e: number) => {
     const x = Math.min(1, Math.min(t, 1 - t) / e);
@@ -433,6 +443,36 @@ export function plate(o: PlateOpts) {
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(uv), 2));
   g.setIndex(idx);
+  if (o.flat) {
+    // one normal per quad, so each facet reads as a single flat plane of metal
+    const f = g.toNonIndexed();
+    f.computeVertexNormals();
+    const nr = f.getAttribute("normal") as THREE.BufferAttribute;
+    for (let i = 0; i < nr.count; i += 6) {
+      let x = nr.getX(i) + nr.getX(i + 3);
+      let y = nr.getY(i) + nr.getY(i + 3);
+      let z = nr.getZ(i) + nr.getZ(i + 3);
+      const l = Math.hypot(x, y, z) || 1;
+      x /= l;
+      y /= l;
+      z /= l;
+      for (let k = 0; k < 6; k++) nr.setXYZ(i + k, x, y, z);
+    }
+    g.dispose();
+    return f;
+  }
   g.computeVertexNormals();
   return g;
+}
+
+const flatCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+/** Faceted copy of a geometry: every triangle gets its own normal. */
+export function flat(geo: THREE.BufferGeometry) {
+  let f = flatCache.get(geo);
+  if (!f) {
+    f = geo.index ? geo.toNonIndexed() : geo.clone();
+    f.computeVertexNormals();
+    flatCache.set(geo, f);
+  }
+  return f;
 }

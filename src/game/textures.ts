@@ -677,9 +677,9 @@ export function makeArmorSet(seed: number, size: number): SurfaceSet {
 }
 
 /**
- * Formed ceramic plate for the Vanguard suit. Laid out per plate (UV 0..1 is one
- * piece of armour), so the trim groove, raised lip and worn rim follow each
- * plate's own outline.
+ * Forged steel plate for the Vanguard suit. Laid out per plate (UV 0..1 is one
+ * piece of armour): a worn bright rolled edge, a grimy crease inside it, a row
+ * of rivets, hammer marks, grinding streaks, scratches and creeping rust.
  */
 export function makeSuitPlateSet(seed: number, size: number): SurfaceSet {
   const r = rng(seed);
@@ -689,164 +689,268 @@ export function makeSuitPlateSet(seed: number, size: number): SurfaceSet {
   const hgt = mkCanvas(size, size);
   const h = hgt.getContext("2d")!;
   const rgh = mkCanvas(size, size);
-  fillNoise(alb, (u, v) => 0.84 + n.fbm(u, v, 4, 5) * 0.16 - Math.max(0, v - 0.55) * 0.14);
-  fillNoise(rgh, (u, v) => 0.4 + n.fbm(u + 0.3, v, 6, 4) * 0.28 + Math.max(0, v - 0.6) * 0.3);
+  // grinding streaks run along the plate; darker oxide blooms sit over them
+  fillNoise(alb, (u, v) => 0.66 + (n.fbm(u, v * 0.1, 30, 3) - 0.5) * 0.2 + (n.fbm(u, v, 3, 4) - 0.5) * 0.3);
+  fillNoise(rgh, (u, v) => 0.36 + (n.fbm(u, v * 0.1, 30, 3) - 0.5) * 0.18 + n.fbm(u + 0.3, v, 5, 4) * 0.3);
+  fillNoise(hgt, (u, v) => 0.5 + (n.fbm(u, v, 9, 3) - 0.5) * 0.12 + (n.fbm(u, v * 0.1, 30, 2) - 0.5) * 0.05);
   const q = rgh.getContext("2d")!;
-  h.fillStyle = "#808080";
-  h.fillRect(0, 0, size, size);
-  const rr = (ctx: CanvasRenderingContext2D, m: number, rad: number) => {
-    const w = size - m * 2;
-    ctx.beginPath();
-    ctx.moveTo(m + rad, m);
-    ctx.arcTo(m + w, m, m + w, m + w, rad);
-    ctx.arcTo(m + w, m + w, m, m + w, rad);
-    ctx.arcTo(m, m + w, m, m, rad);
-    ctx.arcTo(m, m, m + w, m, rad);
-    ctx.closePath();
-  };
-  const m = size * 0.085;
-  // rim: bare, darker alloy where the paint has rubbed through
-  a.strokeStyle = "rgba(52,50,48,0.5)";
-  a.lineWidth = m * 0.55;
-  a.strokeRect(m * 0.27, m * 0.27, size - m * 0.54, size - m * 0.54);
-  q.strokeStyle = "rgba(50,50,50,0.7)";
-  q.lineWidth = m * 0.55;
-  q.strokeRect(m * 0.27, m * 0.27, size - m * 0.54, size - m * 0.54);
-  // raised lip, then the recessed trim groove inside it
-  rr(h, m * 0.7, size * 0.07);
-  h.strokeStyle = "rgb(176,176,176)";
-  h.lineWidth = size / 46;
-  h.stroke();
-  for (const ctx of [h, a]) {
-    rr(ctx, m, size * 0.06);
-    ctx.strokeStyle = ctx === h ? "rgb(24,24,24)" : "rgba(8,8,10,0.72)";
-    ctx.lineWidth = ctx === h ? size / 100 : size / 150;
-    ctx.stroke();
-  }
-  // break line and an inset panel across the lower third
-  for (const ctx of [h, a]) {
-    ctx.strokeStyle = ctx === h ? "rgb(40,40,40)" : "rgba(8,8,10,0.55)";
-    ctx.lineWidth = ctx === h ? size / 130 : size / 200;
-    ctx.beginPath();
-    ctx.moveTo(m, size * 0.66);
-    ctx.lineTo(size * 0.36, size * 0.66);
-    ctx.lineTo(size * 0.42, size * 0.71);
-    ctx.lineTo(size * 0.58, size * 0.71);
-    ctx.lineTo(size * 0.64, size * 0.66);
-    ctx.lineTo(size - m, size * 0.66);
-    ctx.stroke();
-  }
-  h.fillStyle = "rgb(104,104,104)";
-  h.fillRect(size * 0.3, size * 0.76, size * 0.4, size * 0.09);
-  a.strokeStyle = "rgba(8,8,10,0.4)";
-  a.lineWidth = size / 220;
-  a.strokeRect(size * 0.3, size * 0.76, size * 0.4, size * 0.09);
-  // cooling slots
-  for (let i = 0; i < 4; i++) {
-    const x = size * (0.36 + i * 0.075);
-    h.fillStyle = "rgb(30,30,30)";
-    h.fillRect(x, size * 0.78, size * 0.045, size * 0.05);
-    a.fillStyle = "rgba(6,6,8,0.85)";
-    a.fillRect(x, size * 0.78, size * 0.045, size * 0.05);
-  }
-  // fasteners at the groove corners
-  for (const [bx, by] of [
-    [0.15, 0.15],
-    [0.85, 0.15],
-    [0.15, 0.6],
-    [0.85, 0.6],
-  ]) {
-    h.fillStyle = "rgb(215,215,215)";
-    h.beginPath();
-    h.arc(bx * size, by * size, size / 80, 0, Math.PI * 2);
-    h.fill();
-    h.fillStyle = "rgb(70,70,70)";
-    h.beginPath();
-    h.arc(bx * size, by * size, size / 190, 0, Math.PI * 2);
-    h.fill();
-    a.fillStyle = "rgba(30,30,34,0.5)";
-    a.beginPath();
-    a.arc(bx * size, by * size, size / 72, 0, Math.PI * 2);
-    a.fill();
-  }
-  // chips along the rim
-  for (let i = 0; i < 260; i++) {
-    const t = r() * size;
-    const d = r() * r() * m * 1.5;
-    const side = Math.floor(r() * 4);
-    const x = side === 0 ? d : side === 1 ? size - d : t;
-    const y = side === 2 ? d : side === 3 ? size - d : t;
-    const rad = (1 + r() * 4) * (size / 512);
-    a.fillStyle = `rgba(48,46,44,${0.35 + r() * 0.45})`;
-    a.beginPath();
-    a.ellipse(x, y, rad * (1 + r() * 2), rad, r() * 3, 0, Math.PI * 2);
-    a.fill();
-    h.fillStyle = "rgb(100,100,100)";
-    h.fill();
-  }
-  // scratches: paint scored through to primer, slightly glossier
-  for (let i = 0; i < 110; i++) {
+  // cool steel tint
+  a.globalCompositeOperation = "multiply";
+  a.fillStyle = "rgb(226,232,240)";
+  a.fillRect(0, 0, size, size);
+  a.globalCompositeOperation = "source-over";
+  // hammer marks
+  for (let i = 0; i < 46; i++) {
     const x = r() * size;
     const y = r() * size;
-    const len = (5 + r() * 50) * (size / 512);
-    const ang = r() * Math.PI;
-    a.strokeStyle = r() < 0.6 ? `rgba(70,68,66,${0.12 + r() * 0.3})` : `rgba(255,252,244,${0.15 + r() * 0.3})`;
-    a.lineWidth = 0.6 + r() * 1.1;
+    const rad = (10 + r() * 26) * (size / 512);
+    const up = r() < 0.4;
+    const g = h.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, up ? "rgba(190,190,190,0.5)" : "rgba(60,60,60,0.55)");
+    g.addColorStop(1, "rgba(128,128,128,0)");
+    h.fillStyle = g;
+    h.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  const m = size * 0.075;
+  const frame = (ctx: CanvasRenderingContext2D, inset: number, w: number, style: string) => {
+    ctx.strokeStyle = style;
+    ctx.lineWidth = w;
+    ctx.strokeRect(inset, inset, size - inset * 2, size - inset * 2);
+  };
+  // rolled edge: raised, polished bright by wear
+  frame(h, m * 0.4, m * 0.8, "rgb(205,205,205)");
+  frame(a, m * 0.4, m * 0.8, "rgba(236,240,246,0.42)");
+  frame(q, m * 0.4, m * 0.8, "rgba(40,40,40,0.6)");
+  // crease behind the roll where dirt and oil collect
+  frame(h, m * 0.95, size / 110, "rgb(26,26,26)");
+  frame(a, m * 0.98, size / 90, "rgba(14,12,10,0.7)");
+  frame(a, m * 1.25, size / 40, "rgba(30,24,18,0.22)");
+  // rivets
+  const per = 7;
+  const rv = (x: number, y: number) => {
+    const g = h.createRadialGradient(x, y, 0, x, y, size / 58);
+    g.addColorStop(0, "rgb(250,250,250)");
+    g.addColorStop(0.7, "rgb(200,200,200)");
+    g.addColorStop(1, "rgba(128,128,128,0)");
+    h.fillStyle = g;
+    h.fillRect(x - size / 50, y - size / 50, size / 25, size / 25);
+    a.fillStyle = "rgba(12,12,14,0.5)";
+    a.beginPath();
+    a.arc(x, y + size / 300, size / 62, 0, Math.PI * 2);
+    a.fill();
+    a.fillStyle = "rgba(225,230,238,0.55)";
+    a.beginPath();
+    a.arc(x - size / 500, y - size / 500, size / 110, 0, Math.PI * 2);
+    a.fill();
+  };
+  const ri = m * 1.75;
+  for (let i = 0; i <= per; i++) {
+    const t = ri + ((size - ri * 2) * i) / per;
+    rv(t, ri);
+    rv(t, size - ri);
+    if (i > 0 && i < per) {
+      rv(ri, t);
+      rv(size - ri, t);
+    }
+  }
+  // scratches and gouges down to bright metal
+  for (let i = 0; i < 170; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const len = (4 + r() * r() * 110) * (size / 512);
+    const ang = r() < 0.6 ? Math.PI / 2 + (r() - 0.5) * 0.7 : r() * Math.PI;
+    const deep = r() < 0.2;
+    a.strokeStyle = deep ? `rgba(18,18,20,${0.3 + r() * 0.3})` : `rgba(240,244,250,${0.12 + r() * 0.35})`;
+    a.lineWidth = 0.5 + r() * (deep ? 1.6 : 1.0);
     a.beginPath();
     a.moveTo(x, y);
     a.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     a.stroke();
-    q.strokeStyle = "rgba(40,40,40,0.45)";
+    if (deep) {
+      h.strokeStyle = "rgb(48,48,48)";
+      h.lineWidth = 1.4;
+      h.beginPath();
+      h.moveTo(x, y);
+      h.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+      h.stroke();
+    }
+    q.strokeStyle = deep ? "rgba(200,200,200,0.4)" : "rgba(30,30,30,0.5)";
     q.lineWidth = 1;
     q.beginPath();
     q.moveTo(x, y);
     q.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
     q.stroke();
   }
-  // soot and dust worked into the lower edges
-  for (let i = 0; i < 16; i++) {
-    const x = r() * size;
-    const y = size * (0.45 + r() * 0.55);
-    const rad = (20 + r() * 70) * (size / 512);
+  // rust and soot creeping in from the lower edge and the crease
+  for (let i = 0; i < 34; i++) {
+    const edge = r() < 0.6;
+    const x = edge ? (r() < 0.5 ? r() * m * 2.4 : size - r() * m * 2.4) : r() * size;
+    const y = edge ? r() * size : size * (0.55 + r() * 0.45);
+    const rad = (12 + r() * 46) * (size / 512);
+    const rust = r() < 0.55;
     const g = a.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, `rgba(30,24,18,${0.1 + r() * 0.2})`);
-    g.addColorStop(1, "rgba(30,24,18,0)");
+    g.addColorStop(0, rust ? `rgba(112,58,28,${0.22 + r() * 0.3})` : `rgba(16,14,12,${0.2 + r() * 0.3})`);
+    g.addColorStop(1, rust ? "rgba(112,58,28,0)" : "rgba(16,14,12,0)");
     a.fillStyle = g;
     a.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    const g2 = q.createRadialGradient(x, y, 0, x, y, rad);
+    g2.addColorStop(0, "rgba(235,235,235,0.5)");
+    g2.addColorStop(1, "rgba(235,235,235,0)");
+    q.fillStyle = g2;
+    q.fillRect(x - rad, y - rad, rad * 2, rad * 2);
   }
   return {
     map: canvasTex(alb, { srgb: true, clamp: true }),
-    normalMap: normalFromCanvas(hgt, 1.8, { clamp: true }),
+    normalMap: normalFromCanvas(hgt, 2.2, { clamp: true }),
     roughnessMap: canvasTex(rgh, { clamp: true }),
   };
 }
 
-/** Shade carapace: cracked obsidian with glowing veins. */
+/** Tileable cellular field: [distance to nearest cell centre, closeness to a cell border, cell id]. */
+function cellField(size: number, cells: number, seed: number) {
+  const r = rng(seed);
+  const px = new Float32Array(cells * cells);
+  const py = new Float32Array(cells * cells);
+  for (let i = 0; i < cells * cells; i++) {
+    px[i] = r();
+    py[i] = r();
+  }
+  const f1 = new Float32Array(size * size);
+  const edge = new Float32Array(size * size);
+  const id = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * cells;
+      const v = (y / size) * cells;
+      const cx = Math.floor(u);
+      const cy = Math.floor(v);
+      let a = 9;
+      let b = 9;
+      let who = 0;
+      for (let j = -1; j <= 1; j++) {
+        for (let i = -1; i <= 1; i++) {
+          const gx = (((cx + i) % cells) + cells) % cells;
+          const gy = (((cy + j) % cells) + cells) % cells;
+          const k = gy * cells + gx;
+          const d = Math.hypot(cx + i + px[k] - u, cy + j + py[k] - v);
+          if (d < a) {
+            b = a;
+            a = d;
+            who = k;
+          } else if (d < b) b = d;
+        }
+      }
+      const o = y * size + x;
+      f1[o] = a;
+      edge[o] = b - a;
+      id[o] = (who * 0.61803) % 1;
+    }
+  }
+  const at = (arr: Float32Array) => (u: number, v: number) =>
+    arr[(Math.min(size - 1, Math.round(v * size)) % size) * size + (Math.min(size - 1, Math.round(u * size)) % size)];
+  return { f1: at(f1), edge: at(edge), id: at(id) };
+}
+
+/**
+ * Shade hide: overlapping scutes of wet black hide, pored and scarred, split
+ * by deep fissures. The void light shows only where the fissures run deepest.
+ */
 export function makeShadeSkin(seed: number, size: number): SurfaceSet {
   const n = new TileNoise(seed);
   const m = new TileNoise(seed + 11);
+  const big = cellField(size, 7, seed + 3);
+  const fine = cellField(size, 26, seed + 5);
   const hgt = mkCanvas(size, size);
   const emi = mkCanvas(size, size);
   const rgh = mkCanvas(size, size);
   const alb = mkCanvas(size, size);
+  const warp = (u: number, v: number): [number, number] => [
+    (u + (m.fbm(u, v, 4, 3) - 0.5) * 0.05 + 1) % 1,
+    (v + (m.fbm(u + 0.5, v + 0.2, 4, 3) - 0.5) * 0.05 + 1) % 1,
+  ];
   const vein = (u: number, v: number) => {
     const wu = u + (m.fbm(u, v, 3, 3) - 0.5) * 0.22;
     const wv = v + (m.fbm(u + 0.5, v + 0.2, 3, 3) - 0.5) * 0.22;
     const a = 1 - Math.abs(n.fbm(wu, wv, 4, 3) * 2 - 1);
-    return Math.pow(a, 14);
+    return Math.pow(a, 16);
   };
+  // 1 inside a scute, 0 in the fissure between two
+  const scute = (u: number, v: number) => {
+    const [wu, wv] = warp(u, v);
+    return Math.min(1, big.edge(wu, wv) * 7);
+  };
+  const scale = (u: number, v: number) => {
+    const [wu, wv] = warp(u, v);
+    return Math.min(1, fine.edge(wu, wv) * 5);
+  };
+  // the light only breaks through in patches
+  const lit = (u: number, v: number) => Math.max(0, Math.min(1, (m.fbm(u + 0.3, v + 0.6, 3, 2) - 0.6) * 5));
   fillNoise(hgt, (u, v) => {
-    const ve = vein(u, v);
-    return 0.35 + n.fbm(u, v, 8, 5) * 0.55 - ve * 0.5 + Math.pow(m.fbm(u, v, 16, 3), 2) * 0.25;
+    const sc = scute(u, v);
+    const [wu, wv] = warp(u, v);
+    const domed = Math.pow(sc, 0.5) * (0.75 + big.id(wu, wv) * 0.25);
+    return 0.12 + domed * 0.46 + Math.pow(scale(u, v), 0.6) * 0.16 + n.fbm(u, v, 24, 3) * 0.14 - vein(u, v) * 0.25 - Math.pow(m.fbm(u, v, 40, 2), 3) * 0.3;
   });
-  fillNoise(emi, (u, v) => Math.min(1, vein(u, v) * 2.4));
-  fillNoise(rgh, (u, v) => 0.25 + n.fbm(u + 0.2, v + 0.7, 8, 4) * 0.5);
-  fillNoise(alb, (u, v) => 0.45 + m.fbm(u, v, 6, 4) * 0.55 - vein(u, v) * 0.3);
-  // roughness lives in G
+  fillNoise(emi, (u, v) => {
+    const crack = Math.pow(1 - scute(u, v), 9);
+    return Math.min(1, crack * lit(u, v) * 1.1 + vein(u, v) * 0.9 * lit(u + 0.4, v + 0.1));
+  });
+  fillNoise(rgh, (u, v) => {
+    const sc = scute(u, v);
+    // slick on the crown of each scute, dry and crusted in the cracks
+    return 0.82 - sc * 0.42 + (n.fbm(u + 0.2, v + 0.7, 10, 3) - 0.5) * 0.3 + (1 - scale(u, v)) * 0.12;
+  });
+  fillNoise(alb, (u, v) => {
+    const [wu, wv] = warp(u, v);
+    const sc = scute(u, v);
+    return 0.3 + sc * 0.3 + big.id(wu, wv) * 0.16 + (m.fbm(u, v, 8, 4) - 0.5) * 0.3 + scale(u, v) * 0.1 - vein(u, v) * 0.2;
+  });
   return {
     map: canvasTex(alb, { srgb: true }),
-    normalMap: normalFromCanvas(hgt, 3.2),
+    normalMap: normalFromCanvas(hgt, 3.0),
     emissiveMap: canvasTex(emi, { srgb: true }),
+    roughnessMap: canvasTex(rgh),
+  };
+}
+
+/** Shade carapace: layered horn with growth ridges, pitting and chipped pale edges. */
+export function makeChitinSet(seed: number, size: number): SurfaceSet {
+  const n = new TileNoise(seed);
+  const m = new TileNoise(seed + 5);
+  const pits = cellField(size, 18, seed + 9);
+  const hgt = mkCanvas(size, size);
+  const rgh = mkCanvas(size, size);
+  const alb = mkCanvas(size, size);
+  // growth bands run across the plate, wandering like the rings of a shell
+  const band = (u: number, v: number) => {
+    const w = v + (n.fbm(u, v, 3, 3) - 0.5) * 0.16;
+    return 0.5 + 0.5 * Math.sin(w * Math.PI * 2 * 11);
+  };
+  const pit = (u: number, v: number) => Math.max(0, 1 - pits.f1(u, v) * 5) * (m.fbm(u, v, 6, 2) > 0.52 ? 1 : 0);
+  fillNoise(hgt, (u, v) => 0.4 + Math.pow(band(u, v), 2.2) * 0.3 + n.fbm(u, v, 20, 3) * 0.16 - pit(u, v) * 0.35 - Math.pow(m.fbm(u, v * 0.2, 28, 2), 4) * 0.5);
+  fillNoise(rgh, (u, v) => 0.38 + (1 - band(u, v)) * 0.28 + pit(u, v) * 0.3 + (n.fbm(u + 0.4, v, 8, 3) - 0.5) * 0.25);
+  fillNoise(alb, (u, v) => 0.34 + Math.pow(band(u, v), 3) * 0.34 + (m.fbm(u, v, 5, 4) - 0.5) * 0.32 - pit(u, v) * 0.25 + Math.pow(n.fbm(u, v, 30, 2), 5) * 1.4);
+  return {
+    map: canvasTex(alb, { srgb: true }),
+    normalMap: normalFromCanvas(hgt, 3.4),
+    roughnessMap: canvasTex(rgh),
+  };
+}
+
+/** Old bone: long grain, hairline cracks, grime packed into the low spots. */
+export function makeBoneSet(seed: number, size: number): SurfaceSet {
+  const n = new TileNoise(seed);
+  const m = new TileNoise(seed + 2);
+  const hgt = mkCanvas(size, size);
+  const rgh = mkCanvas(size, size);
+  const alb = mkCanvas(size, size);
+  const crack = (u: number, v: number) => Math.pow(1 - Math.abs(m.fbm(u, v * 0.35, 5, 3) * 2 - 1), 22);
+  fillNoise(hgt, (u, v) => 0.5 + (n.fbm(u, v * 0.12, 26, 3) - 0.5) * 0.4 + (n.fbm(u, v, 14, 2) - 0.5) * 0.2 - crack(u, v) * 0.5);
+  fillNoise(rgh, (u, v) => 0.5 + (n.fbm(u, v, 6, 3) - 0.5) * 0.4 + crack(u, v) * 0.3);
+  fillNoise(alb, (u, v) => 0.72 + (n.fbm(u, v * 0.12, 26, 3) - 0.5) * 0.22 - Math.max(0, m.fbm(u + 0.2, v, 3, 4) - 0.48) * 1.5 - crack(u, v) * 0.5);
+  return {
+    map: canvasTex(alb, { srgb: true }),
+    normalMap: normalFromCanvas(hgt, 2.4),
     roughnessMap: canvasTex(rgh),
   };
 }

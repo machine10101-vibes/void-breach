@@ -125,6 +125,7 @@ export type ControlsProbe = {
   look?: (yaw: number, pitch: number) => void;
   state?: () => Record<string, unknown>;
   spawn?: (kind: EnemyKind, x: number, z: number) => void;
+  zoom?: (f: number) => void;
 };
 
 declare global {

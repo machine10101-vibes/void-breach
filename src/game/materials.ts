@@ -6,6 +6,8 @@ import {
   makeFacade,
   makeHazardStripes,
   makeShadeSkin,
+  makeChitinSet,
+  makeBoneSet,
   makeStorefront,
   normalFromImage,
   type FacadeStyle,
@@ -45,6 +47,7 @@ export type Materials = {
   cloth: THREE.MeshStandardMaterial;
   shade: THREE.MeshStandardMaterial;
   shadePlate: THREE.MeshStandardMaterial;
+  shadeBone: THREE.MeshStandardMaterial;
   shadeGlow: THREE.MeshStandardMaterial;
   voidCore: THREE.MeshStandardMaterial;
   crystal: THREE.MeshStandardMaterial;
@@ -256,24 +259,37 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
 
   const shadeSet = makeShadeSkin(91, S(512));
   const shade = new THREE.MeshStandardMaterial({
-    color: 0x1b1d26,
+    color: 0x2a2c36,
     map: shadeSet.map,
     normalMap: shadeSet.normalMap,
-    normalScale: new THREE.Vector2(1.5, 1.5),
+    normalScale: new THREE.Vector2(1.3, 1.3),
     roughnessMap: shadeSet.roughnessMap,
     emissiveMap: shadeSet.emissiveMap,
     emissive: 0x2dd4bf,
     emissiveIntensity: 2.2,
-    roughness: 0.75,
-    metalness: 0.55,
-    envMapIntensity: 1.4,
+    roughness: 1.0,
+    metalness: 0.3,
+    envMapIntensity: 1.5,
   });
+  const chitinSet = makeChitinSet(47, S(512));
   const shadePlate = new THREE.MeshStandardMaterial({
-    color: 0x2a2c33,
-    map: photo(src.metal),
-    normalMap: metalNrm,
-    roughness: 0.5,
-    metalness: 0.82,
+    color: 0x6d6a72,
+    map: chitinSet.map,
+    normalMap: chitinSet.normalMap,
+    normalScale: new THREE.Vector2(1.3, 1.3),
+    roughnessMap: chitinSet.roughnessMap,
+    roughness: 0.9,
+    metalness: 0.35,
+    envMapIntensity: 1.3,
+  });
+  const boneSet = makeBoneSet(53, S(256));
+  const shadeBone = new THREE.MeshStandardMaterial({
+    color: 0xd9cfb4,
+    map: boneSet.map,
+    normalMap: boneSet.normalMap,
+    roughnessMap: boneSet.roughnessMap,
+    roughness: 0.9,
+    metalness: 0.02,
   });
 
   const container = new THREE.MeshStandardMaterial({
@@ -362,6 +378,7 @@ export function makeMaterials(src: SourceImages, texScale: number): Materials {
     cloth: new THREE.MeshStandardMaterial({ color: 0x4a2f22, roughness: 1, metalness: 0, side: THREE.DoubleSide }),
     shade,
     shadePlate,
+    shadeBone,
     shadeGlow: new THREE.MeshStandardMaterial({
       color: 0x041014,
       emissive: 0x2dd4bf,
