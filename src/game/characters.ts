@@ -50,119 +50,177 @@ export type PlayerAnim = {
 
 const UPPER = 0.32;
 const LOWER = 0.32;
-const HIP_Y = 1.0;
+const HIP_Y = 0.965;
 const ROLL_Y = 0.6;
+const THIGH = 0.42;
+const SHIN = 0.39;
 
+/**
+ * Vanguard-7: a lean human frame in a fitted undersuit, with separate light
+ * ceramic plates strapped over the muscle groups rather than a solid shell.
+ */
 export function createExoSuit(mat: Materials): PlayerRig {
   const group = new THREE.Group();
   const roll = bone(group, "roll", 0, ROLL_Y, 0);
   const hips = bone(roll, "hips", 0, HIP_Y - ROLL_Y, 0);
-  const A = mat.armor;
+  // bone-white painted plate, kept separate from the gunship hull finish
+  const A = mat.armor.clone();
+  A.color.setHex(0xe6e2d8);
+  A.metalness = 0.18;
+  A.roughness = 0.52;
   const T = mat.armorTrim;
   const U = mat.undersuit;
+  const P = mat.polymer;
 
   // pelvis
-  add(G.rbox(0.34, 0.2, 0.23, 0.06), U, hips, 0, -0.02, 0);
-  add(G.rbox(0.17, 0.17, 0.07, 0.03), A, hips, 0, -0.06, 0.115);
-  add(G.box(0.38, 0.06, 0.26), T, hips, 0, 0.08, 0);
-  add(G.rbox(0.07, 0.04, 0.03, 0.01), mat.steel, hips, 0, 0.08, 0.135);
+  add(G.sph(0.16, 16, 12), U, hips, 0, -0.03, 0, 0, 0, 0, 1.08, 0.76, 0.84);
+  add(G.cyl(0.158, 0.165, 0.05, 18), P, hips, 0, 0.075, 0, 0, 0, 0, 1, 1, 0.82);
+  add(G.rbox(0.06, 0.04, 0.03, 0.01), mat.steel, hips, 0, 0.075, 0.134);
+  add(G.rbox(0.12, 0.14, 0.04, 0.02), A, hips, 0, -0.06, 0.122, 0.18);
   for (const s of [-1, 1]) {
-    add(G.rbox(0.07, 0.24, 0.2, 0.03), A, hips, s * 0.205, -0.07, 0, 0, 0, s * 0.12);
-    add(G.rbox(0.085, 0.11, 0.055, 0.015), mat.polymer, hips, s * 0.13, 0.0, 0.14);
-    add(G.rbox(0.085, 0.11, 0.055, 0.015), mat.polymer, hips, s * 0.1, 0.0, -0.135);
+    add(G.rbox(0.035, 0.15, 0.15, 0.016), A, hips, s * 0.178, -0.045, 0, 0, 0, s * 0.14);
+    add(G.rbox(0.125, 0.11, 0.04, 0.02), A, hips, s * 0.075, -0.05, -0.122, -0.12);
+    add(G.rbox(0.07, 0.085, 0.04, 0.012), P, hips, s * 0.125, 0.035, 0.118, 0, s * 0.4, 0);
+    add(G.rbox(0.07, 0.085, 0.04, 0.012), P, hips, s * 0.11, 0.035, -0.13, 0, s * -0.3, 0);
   }
   // frag grenades on the left hip
-  add(G.sph(0.04, 10, 8), mat.gunmetal, hips, 0.22, 0.04, 0.09);
-  add(G.cyl(0.012, 0.012, 0.03, 6), mat.ember, hips, 0.22, 0.085, 0.09);
+  add(G.sph(0.034, 10, 8), mat.gunmetal, hips, 0.19, 0.04, 0.07);
+  add(G.cyl(0.011, 0.011, 0.026, 6), mat.ember, hips, 0.19, 0.078, 0.07);
 
   const spine = bone(hips, "spine", 0, 0.1, 0);
-  // abdomen
-  add(G.cyl(0.15, 0.165, 0.2, 14), U, spine, 0, 0.07, 0);
-  add(G.rbox(0.2, 0.055, 0.05, 0.015), T, spine, 0, 0.03, 0.13);
-  add(G.rbox(0.22, 0.055, 0.05, 0.015), T, spine, 0, 0.1, 0.135);
-  // chest
-  add(G.rbox(0.47, 0.35, 0.3, 0.09), A, spine, 0, 0.31, 0.0);
-  add(G.rbox(0.36, 0.2, 0.09, 0.035), A, spine, 0, 0.35, 0.14, -0.16);
-  add(G.cyl(0.042, 0.042, 0.03, 14), mat.ember, spine, 0, 0.36, 0.19, Math.PI / 2 - 0.16).castShadow = false;
-  add(G.torus(0.048, 0.01, 6, 16), mat.steel, spine, 0, 0.36, 0.2, -0.16);
-  add(G.box(0.1, 0.028, 0.012), mat.accent, spine, -0.11, 0.42, 0.185, -0.16);
-  add(G.torus(0.105, 0.04, 8, 16), T, spine, 0, 0.5, 0.0, Math.PI / 2);
-  // backpack: the part the chase camera actually stares at
-  add(G.rbox(0.36, 0.4, 0.16, 0.04), T, spine, 0, 0.32, -0.21);
-  add(G.rbox(0.2, 0.28, 0.05, 0.02), A, spine, 0, 0.33, -0.3);
-  add(G.cyl(0.05, 0.05, 0.02, 14), mat.ember, spine, 0, 0.36, -0.33, Math.PI / 2).castShadow = false;
-  for (let i = -1; i <= 1; i++) add(G.box(0.012, 0.11, 0.014), mat.gunmetal, spine, i * 0.03, 0.36, -0.335);
+  // torso: waist tapering out to the ribcage and shoulders, flattened front to back
+  const torso = G.lathe("vg-torso2", [
+    [0.146, -0.02],
+    [0.138, 0.07],
+    [0.146, 0.15],
+    [0.178, 0.25],
+    [0.204, 0.34],
+    [0.2, 0.41],
+    [0.15, 0.465],
+    [0.074, 0.5],
+    [0.054, 0.53],
+  ], 22);
+  add(torso, U, spine, 0, 0, 0, 0, 0, 0, 1, 1, 0.74);
+  // trapezius running up into the neck
+  for (const s of [-1, 1]) add(G.cap(0.048, 0.11, 8), U, spine, s * 0.115, 0.458, -0.012, 0, 0, s * 1.15);
+  // abdominal lames
+  add(G.rbox(0.17, 0.05, 0.03, 0.012), A, spine, 0, 0.05, 0.1, 0.06);
+  add(G.rbox(0.19, 0.052, 0.03, 0.012), A, spine, 0, 0.113, 0.103, 0.02);
+  add(G.rbox(0.22, 0.055, 0.032, 0.012), A, spine, 0, 0.178, 0.113, -0.1);
+  // chest: two pectoral plates split by a dark sternum channel
   for (const s of [-1, 1]) {
-    add(G.cyl(0.058, 0.058, 0.34, 12), mat.steel, spine, s * 0.135, 0.33, -0.29);
-    add(G.sph(0.058, 12, 8), mat.steel, spine, s * 0.135, 0.5, -0.29);
-    add(G.cyl(0.04, 0.03, 0.05, 10), mat.gunmetal, spine, s * 0.135, 0.14, -0.29);
-    add(G.box(0.07, 0.016, 0.012), mat.ember, spine, s * 0.1, 0.17, -0.295).castShadow = false;
-    // coolant hose into the collar
-    const hose = add(G.torus(0.1, 0.016, 6, 12, Math.PI * 0.8), U, spine, s * 0.1, 0.5, -0.16);
-    hose.rotation.set(0, s * 1.2, 0.3);
-    // pauldrons
-    add(G.sph(0.13, 14, 10), A, spine, s * 0.29, 0.45, 0, 0, 0, 0, 1.12, 0.86, 1.28);
-    add(G.rbox(0.12, 0.05, 0.28, 0.02), T, spine, s * 0.31, 0.39, 0, 0, 0, s * -0.3);
+    add(G.sph(0.115, 16, 12), A, spine, s * 0.09, 0.345, 0.1, -0.12, s * 0.24, 0, 1.0, 0.9, 0.48);
+    // ribs
+    add(G.rbox(0.03, 0.17, 0.17, 0.014), A, spine, s * 0.182, 0.27, 0.0, 0, 0, s * -0.17);
+    // clavicle plate
+    add(G.rbox(0.13, 0.035, 0.12, 0.014), A, spine, s * 0.115, 0.458, 0.045, 0.5, 0, s * -0.22);
   }
-  add(G.box(0.03, 0.14, 0.06), mat.accent, spine, -0.36, 0.48, 0, 0, 0, 0.25);
-  add(G.cyl(0.006, 0.004, 0.34, 5), mat.gunmetal, spine, 0.15, 0.68, -0.24, -0.15);
+  add(G.rbox(0.03, 0.17, 0.03, 0.01), T, spine, 0, 0.345, 0.143, -0.12);
+  add(G.cyl(0.026, 0.026, 0.02, 14), mat.ember, spine, 0, 0.385, 0.152, Math.PI / 2 - 0.12).castShadow = false;
+  add(G.torus(0.03, 0.007, 6, 16), mat.steel, spine, 0, 0.385, 0.159, -0.12);
+  add(G.box(0.07, 0.02, 0.01), mat.accent, spine, -0.1, 0.4, 0.152, -0.12, -0.24, 0);
+  // gorget
+  add(G.torus(0.082, 0.028, 8, 18), T, spine, 0, 0.5, 0.0, Math.PI / 2);
+  // back plate following the shoulder blades, articulated lumbar ridge below
+  add(G.sph(0.17, 16, 12), A, spine, 0, 0.335, -0.092, 0, 0, 0, 1.06, 1.06, 0.38);
+  for (let i = 0; i < 4; i++) add(G.rbox(0.06 - i * 0.004, 0.04, 0.028, 0.01), T, spine, 0, 0.2 - i * 0.052, -0.115 + i * 0.004);
+  // compact life-support pack: the part the chase camera actually stares at
+  add(G.rbox(0.21, 0.23, 0.08, 0.03), T, spine, 0, 0.365, -0.178);
+  add(G.rbox(0.15, 0.16, 0.03, 0.014), A, spine, 0, 0.385, -0.225);
+  add(G.box(0.075, 0.012, 0.01), mat.ember, spine, 0, 0.325, -0.242).castShadow = false;
+  for (const s of [-1, 1]) {
+    add(G.cyl(0.026, 0.02, 0.085, 10), mat.gunmetal, spine, s * 0.072, 0.235, -0.178, 0.12);
+    add(G.cyl(0.015, 0.015, 0.012, 8), mat.ember, spine, s * 0.072, 0.19, -0.183, 0.12).castShadow = false;
+    add(G.rbox(0.02, 0.12, 0.05, 0.008), mat.gunmetal, spine, s * 0.114, 0.38, -0.185);
+    // pack harness over the shoulders
+    const strap = add(G.torus(0.118, 0.012, 5, 12, Math.PI * 0.9), P, spine, s * 0.105, 0.4, 0.0);
+    strap.rotation.set(0, Math.PI / 2, 0.15);
+    // pauldrons: small and close to the deltoid
+    add(G.sph(0.092, 14, 10), A, spine, s * 0.252, 0.45, 0, 0, 0, s * -0.3, 1.0, 0.78, 1.14);
+    add(G.rbox(0.075, 0.022, 0.17, 0.01), T, spine, s * 0.272, 0.39, 0, 0, 0, s * -0.42);
+  }
+  add(G.box(0.018, 0.075, 0.045), mat.accent, spine, -0.33, 0.44, 0, 0, 0, 0.32);
+  add(G.cyl(0.004, 0.003, 0.24, 5), mat.gunmetal, spine, 0.09, 0.58, -0.19, -0.12);
   const tag = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.16, 0.08),
-    new THREE.MeshStandardMaterial({ map: makeLabel("V-07", "#d9d2c0", null, 128, 64), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }),
+    new THREE.PlaneGeometry(0.1, 0.05),
+    new THREE.MeshStandardMaterial({ map: makeLabel("V-07", "#2a2d33", null, 128, 64), transparent: true, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }),
   );
-  tag.position.set(0, 0.47, -0.327);
+  tag.position.set(0, 0.405, -0.2405);
   tag.rotation.y = Math.PI;
   tag.userData.keep = true;
   spine.add(tag);
 
-  const head = bone(spine, "head", 0, 0.52, 0.01);
-  add(G.cyl(0.06, 0.07, 0.1, 10), U, head, 0, 0.02, 0);
-  add(G.sph(0.138, 18, 14), A, head, 0, 0.14, 0, 0, 0, 0, 1, 1.06, 1.14);
-  add(G.rbox(0.19, 0.1, 0.13, 0.035), T, head, 0, 0.065, 0.085);
-  add(G.rbox(0.03, 0.035, 0.27, 0.012), T, head, 0, 0.283, -0.01);
-  const visor = add(G.torus(0.118, 0.026, 6, 18, Math.PI * 0.95), mat.visor, head, 0, 0.15, 0.03);
-  visor.rotation.set(Math.PI / 2, 0, Math.PI * 0.025);
+  const head = bone(spine, "head", 0, 0.5, 0.008);
+  add(G.cyl(0.048, 0.056, 0.1, 12), U, head, 0, 0.02, 0);
+  // helmet shell, dark faceplate and a thin sensor line across the eyes
+  add(G.sph(0.118, 22, 16), A, head, 0, 0.135, -0.004, 0, 0, 0, 0.94, 1.04, 1.1);
+  add(G.sph(0.1, 18, 14), mat.gunmetal, head, 0, 0.126, 0.052, 0.1, 0, 0, 0.9, 0.84, 0.72);
+  const visor = add(G.torus(0.095, 0.008, 6, 18, Math.PI * 0.62), mat.visor, head, 0, 0.15, 0.036);
+  visor.rotation.set(Math.PI / 2, 0, Math.PI * 0.19);
   visor.castShadow = false;
+  add(G.rbox(0.11, 0.045, 0.06, 0.02), A, head, 0, 0.05, 0.088, 0.25);
+  add(G.rbox(0.026, 0.018, 0.2, 0.008), T, head, 0, 0.256, -0.012);
   for (const s of [-1, 1]) {
-    add(G.cyl(0.04, 0.04, 0.035, 10), mat.steel, head, s * 0.138, 0.13, 0, 0, 0, Math.PI / 2);
-    add(G.rbox(0.03, 0.05, 0.06, 0.01), mat.gunmetal, head, s * 0.1, 0.05, 0.13);
+    add(G.cyl(0.03, 0.03, 0.026, 12), mat.steel, head, s * 0.108, 0.125, -0.008, 0, 0, Math.PI / 2);
+    add(G.rbox(0.022, 0.04, 0.05, 0.008), mat.gunmetal, head, s * 0.074, 0.058, 0.098, 0, s * 0.5, 0);
+    add(G.rbox(0.02, 0.07, 0.1, 0.008), T, head, s * 0.103, 0.075, -0.02, 0, 0, s * 0.12);
   }
-  add(G.box(0.05, 0.014, 0.012), mat.ember, head, 0, 0.11, -0.156).castShadow = false;
-  add(G.cyl(0.005, 0.003, 0.2, 5), mat.gunmetal, head, -0.12, 0.3, -0.04, -0.2);
+  add(G.box(0.04, 0.012, 0.01), mat.ember, head, 0, 0.11, -0.132).castShadow = false;
+  add(G.cyl(0.004, 0.003, 0.14, 5), mat.gunmetal, head, 0.108, 0.21, -0.03, -0.15);
 
   const mkArm = (s: number): Arm => {
-    const shoulder = new THREE.Vector3(s * 0.27, 0.42, 0);
+    const shoulder = new THREE.Vector3(s * 0.232, 0.43, 0);
     const upper = bone(spine, s > 0 ? "armL" : "armR", shoulder.x, shoulder.y, shoulder.z);
-    add(G.sph(0.07, 12, 8), U, upper, 0, 0, 0);
-    add(G.cap(0.052, 0.2, 10), U, upper, 0, -0.16, 0);
-    add(G.rbox(0.1, 0.17, 0.115, 0.03), A, upper, s * 0.015, -0.15, 0);
+    add(G.sph(0.062, 12, 10), U, upper, 0, 0, 0);
+    add(G.cyl(0.056, 0.045, 0.26, 12), U, upper, 0, -0.16, 0);
+    add(G.cyl(0.064, 0.056, 0.13, 12), A, upper, 0, -0.14, 0);
+    add(G.cyl(0.058, 0.057, 0.016, 12), T, upper, 0, -0.213, 0);
     const lower = bone(upper, "fore", 0, -UPPER, 0);
-    add(G.sph(0.058, 12, 8), T, lower, 0, 0, 0);
-    add(G.cap(0.05, 0.16, 10), U, lower, 0, -0.13, 0);
-    add(G.rbox(0.1, 0.15, 0.105, 0.03), A, lower, 0, -0.15, 0);
-    add(G.box(0.012, 0.08, 0.03), mat.ember, lower, s * 0.052, -0.15, 0).castShadow = false;
-    add(G.rbox(0.075, 0.09, 0.085, 0.025), mat.polymer, lower, 0, -LOWER + 0.01, 0);
+    add(G.sph(0.047, 12, 8), U, lower, 0, 0, 0);
+    add(G.sph(0.044, 10, 8), A, lower, 0, 0.0, -0.026, 0, 0, 0, 0.95, 1.1, 0.6);
+    add(G.cyl(0.046, 0.035, 0.25, 12), U, lower, 0, -0.14, 0);
+    // vambrace
+    add(G.cyl(0.056, 0.044, 0.17, 12), A, lower, 0, -0.14, 0);
+    add(G.cyl(0.046, 0.044, 0.02, 12), T, lower, 0, -0.235, 0);
+    add(G.box(0.01, 0.07, 0.024), mat.ember, lower, s * 0.052, -0.14, 0).castShadow = false;
+    // glove
+    add(G.rbox(0.062, 0.085, 0.072, 0.024), P, lower, 0, -LOWER + 0.012, 0);
+    add(G.rbox(0.058, 0.035, 0.02, 0.008), A, lower, 0, -LOWER + 0.03, 0.038);
     return { upper, lower, shoulder };
   };
   const armL = mkArm(1);
   const armR = mkArm(-1);
 
   const mkLeg = (s: number): Leg => {
-    const thigh = bone(hips, s > 0 ? "legL" : "legR", s * 0.125, -0.04, 0);
-    add(G.cap(0.098, 0.24, 12), U, thigh, 0, -0.21, 0);
-    add(G.rbox(0.2, 0.3, 0.18, 0.05), A, thigh, s * 0.012, -0.19, 0.03);
-    add(G.rbox(0.06, 0.2, 0.14, 0.015), mat.polymer, thigh, s * 0.125, -0.2, 0);
-    const knee = bone(thigh, "knee", 0, -0.44, 0);
-    add(G.sph(0.09, 12, 8), T, knee, 0, 0, 0);
-    add(G.sph(0.085, 12, 8), A, knee, 0, 0, 0.06, 0, 0, 0, 1, 1.15, 0.7);
-    add(G.cap(0.078, 0.24, 10), U, knee, 0, -0.2, 0);
-    add(G.rbox(0.165, 0.31, 0.16, 0.05), A, knee, 0, -0.2, 0.025);
-    add(G.cyl(0.016, 0.016, 0.26, 6), mat.steel, knee, 0, -0.2, -0.095);
-    const foot = bone(knee, "foot", 0, -0.41, 0);
-    add(G.sph(0.055, 10, 8), T, foot, 0, 0.0, 0);
-    add(G.rbox(0.125, 0.1, 0.28, 0.035), T, foot, 0, -0.045, 0.055);
-    add(G.rbox(0.125, 0.07, 0.1, 0.03), A, foot, 0, -0.035, 0.17);
-    add(G.box(0.13, 0.028, 0.29), mat.rubber, foot, 0, -0.096, 0.055);
+    const thigh = bone(hips, s > 0 ? "legL" : "legR", s * 0.1, -0.05, 0);
+    add(G.sph(0.1, 12, 10), U, thigh, 0, -0.01, 0);
+    add(G.cyl(0.1, 0.068, 0.38, 14), U, thigh, 0, -0.21, 0);
+    // quad plate, outer plate and a tactical strap
+    add(G.cyl(0.106, 0.084, 0.21, 14), A, thigh, 0, -0.2, 0);
+    add(G.cyl(0.087, 0.085, 0.018, 14), T, thigh, 0, -0.31, 0);
+    add(G.cyl(0.101, 0.099, 0.02, 14), P, thigh, 0, -0.075, 0);
+    if (s < 0) {
+      // sidearm holster on the right leg
+      add(G.rbox(0.035, 0.15, 0.085, 0.012), P, thigh, s * 0.112, -0.2, 0.005);
+      add(G.rbox(0.028, 0.05, 0.1, 0.01), mat.gunmetal, thigh, s * 0.116, -0.115, 0.012);
+    } else {
+      add(G.rbox(0.035, 0.085, 0.06, 0.012), P, thigh, s * 0.108, -0.21, 0.0);
+    }
+    const knee = bone(thigh, "knee", 0, -THIGH, 0);
+    add(G.sph(0.068, 12, 8), U, knee, 0, 0, 0);
+    add(G.sph(0.066, 12, 10), A, knee, 0, 0.0, 0.04, 0, 0, 0, 0.98, 1.22, 0.62);
+    add(G.cyl(0.066, 0.046, 0.34, 12), U, knee, 0, -0.19, 0);
+    // calf muscle
+    add(G.sph(0.062, 10, 8), U, knee, 0, -0.13, -0.024, 0, 0, 0, 0.95, 1.7, 0.9);
+    // greave
+    add(G.cyl(0.074, 0.056, 0.23, 14), A, knee, 0, -0.205, 0.004);
+    add(G.rbox(0.05, 0.2, 0.03, 0.012), A, knee, 0, -0.2, 0.058, -0.06);
+    add(G.cyl(0.054, 0.06, 0.05, 12), T, knee, 0, -0.35, 0);
+    const foot = bone(knee, "foot", 0, -SHIN, 0);
+    add(G.sph(0.048, 10, 8), T, foot, 0, 0.0, 0);
+    add(G.rbox(0.1, 0.075, 0.25, 0.032), T, foot, 0, -0.035, 0.048);
+    add(G.rbox(0.102, 0.05, 0.08, 0.022), A, foot, 0, -0.038, 0.14);
+    add(G.box(0.104, 0.018, 0.26), mat.rubber, foot, 0, -0.075, 0.048);
     return { thigh, knee, foot };
   };
   const legL = mkLeg(1);
