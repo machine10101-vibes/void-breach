@@ -1,3 +1,5 @@
+import type { Quality } from "./types";
+
 export type SaveData = {
   version: 1;
   bestKills: number;
@@ -6,6 +8,7 @@ export type SaveData = {
   runs: number;
   mute: boolean;
   sensitivity: number;
+  quality: Quality;
 };
 
 const KEY = "void-breach-v1";
@@ -18,6 +21,7 @@ const defaults: SaveData = {
   runs: 0,
   mute: false,
   sensitivity: 1,
+  quality: "auto",
 };
 
 export function loadSave(): SaveData {
@@ -30,6 +34,7 @@ export function loadSave(): SaveData {
       ...parsed,
       version: 1,
       sensitivity: Math.min(2, Math.max(0.4, Number(parsed.sensitivity) || 1)),
+      quality: (["auto", "low", "medium", "high"] as const).includes(parsed.quality as Quality) ? (parsed.quality as Quality) : "auto",
     };
   } catch {
     return { ...defaults };

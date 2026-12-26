@@ -13,16 +13,24 @@ Open the deployed app. **Deploy** drops you into the plaza.
 | WASD / left stick | Move |
 | Mouse / right drag | Aim |
 | Click / Fire | Shoot |
+| Right mouse / Ctrl / LT | Aim down sights |
 | Shift | Sprint |
 | Space | Dodge roll (i-frames) |
 | R | Reload |
-| 1 / 2 / 3 | AR / shotgun / SMG |
+| 1 / 2 / 3 / scroll | AR / shotgun / SMG |
 | Q | Frag |
 | E | Overdrive |
 | F | Chainsaw cleave |
-| Esc | Hold |
+| M | Mute |
+| Esc | Hold (sensitivity + graphics quality) |
 
 Clear packs, pick up colored drops, push the boulevard → overpass → atrium → Void Gate.
+
+- **Sectors** — a void barrier seals each sector until its pack is dead.
+- **Gunplay** — every weapon keeps its own magazine and reserve; shots bloom with sustained fire and movement, and tighten when aiming. Headshots crit.
+- **Loot** — drops roll a rarity and affixes; a better gun is equipped automatically, a worse one is salvaged for scrap.
+- **The Shade** — husks lunge, stalkers charge a telegraphed bolt, brutes slam and bull-rush, and the Harbinger sweeps a beam, fires bolt volleys, novas and calls reinforcements. Every attack has a tell; cover and the roll beat them.
+- **Hazards** — red drums explode (and chain) when shot or caught in a blast.
 
 ## Mobile
 
@@ -33,6 +41,8 @@ A sideloadable Android APK (WebView wrapper around the live game) is built from 
 ## Stack
 
 Three.js (WebGL), TanStack Start, React 19. Characters, weapons, and the Shade are real 3D meshes — not sprites.
+
+Everything in `src/game` is procedural: `textures.ts` paints the facade, armour and decal maps, `materials.ts` builds the PBR set and the street shader, `world.ts` assembles the district, `characters.ts` / `weapons.ts` build and animate the rigs, `fx.ts` + `particles.ts` handle effects, and `engine.ts` runs the simulation. Rendering has three quality tiers (ambient occlusion, bloom, MSAA and shadow resolution scale with the tier); **Auto** steps down if the frame rate drops.
 
 ## Repo
 

@@ -294,7 +294,7 @@ export class GameAudio {
     o.stop(t + 0.18);
   }
 
-  foot() {
+  foot(heavy = false) {
     if (!this.ctx || !this.sfx || !this.noise) return;
     const t = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
@@ -304,12 +304,104 @@ export class GameAudio {
     f.type = "lowpass";
     f.frequency.value = 320;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.11, t);
+    g.gain.setValueAtTime(heavy ? 0.17 : 0.11, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
     src.connect(f);
     f.connect(g);
     g.connect(this.sfx);
     src.start(t);
     src.stop(t + 0.1);
+  }
+
+  /** Pitched blip with an exponential glide: the building block for the UI and creature cues. */
+  private tone(type: OscillatorType, f0: number, f1: number, gain: number, dur: number, delay = 0) {
+    if (!this.ctx || !this.sfx) return;
+    const t = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g);
+    g.connect(this.sfx);
+    o.start(t);
+    o.stop(t + dur + 0.03);
+  }
+
+  private lastShell = 0;
+  shell() {
+    if (!this.ctx) return;
+    if (this.ctx.currentTime - this.lastShell < 0.05) return;
+    this.lastShell = this.ctx.currentTime;
+    this.tone("triangle", 3600 + Math.random() * 1800, 2600, 0.035, 0.05);
+  }
+  crit() {
+    this.tone("square", 1900, 2500, 0.09, 0.07);
+    this.tone("sine", 3100, 3100, 0.07, 0.12, 0.02);
+  }
+  ricochet() {
+    if (Math.random() < 0.3) this.tone("sine", 2400 + Math.random() * 900, 700, 0.05, 0.22);
+    this.noiseBurst(2.2, 3200, 2, 0.1, 0.04);
+  }
+  levelUp() {
+    [523, 659, 784, 1047].forEach((f, i) => this.tone("triangle", f, f, 0.14, 0.26, i * 0.08));
+  }
+  sectorClear() {
+    [392, 523, 784].forEach((f, i) => this.tone("sawtooth", f, f * 1.005, 0.08, 0.4, i * 0.11));
+    this.noiseBurst(0.5, 500, 0.6, 0.22, 0.7);
+  }
+  reloadDone() {
+    this.noiseBurst(1.6, 2400, 3, 0.3, 0.035);
+    this.tone("square", 180, 90, 0.1, 0.05);
+  }
+  swap() {
+    this.noiseBurst(1.1, 1500, 2, 0.2, 0.05);
+    this.tone("triangle", 420, 260, 0.06, 0.07, 0.03);
+  }
+  throwFrag() {
+    this.noiseBurst(0.9, 900, 0.8, 0.2, 0.16);
+    this.tone("square", 1300, 1300, 0.05, 0.03);
+  }
+  overdrive() {
+    this.tone("sawtooth", 90, 620, 0.18, 0.5);
+    this.tone("sine", 180, 1240, 0.1, 0.5);
+    this.noiseBurst(0.7, 700, 0.6, 0.3, 0.5);
+  }
+  cleave() {
+    this.noiseBurst(1.8, 2600, 0.9, 0.5, 0.2);
+    this.tone("sawtooth", 900, 140, 0.14, 0.22);
+  }
+  growl(big = false) {
+    const f = big ? 62 : 120 + Math.random() * 40;
+    this.tone("sawtooth", f * 1.6, f, big ? 0.22 : 0.1, big ? 0.5 : 0.24);
+    this.tone("square", f * 0.99, f * 0.7, big ? 0.1 : 0.05, big ? 0.5 : 0.24);
+  }
+  charge(big = false) {
+    this.tone("sine", big ? 140 : 420, big ? 900 : 1900, big ? 0.16 : 0.07, big ? 1.0 : 0.55);
+    if (big) this.tone("sawtooth", 70, 280, 0.1, 1.0);
+  }
+  bolt() {
+    this.tone("sawtooth", 1500, 260, 0.11, 0.2);
+    this.noiseBurst(1.9, 2800, 1.4, 0.16, 0.09);
+  }
+  slam() {
+    this.tone("sine", 120, 30, 0.6, 0.45);
+    this.noiseBurst(0.35, 160, 0.5, 0.7, 0.4);
+  }
+  shieldUp() {
+    this.tone("sine", 320, 960, 0.07, 0.35);
+  }
+
+  dispose() {
+    try {
+      this.drone?.stop();
+    } catch {
+      /* already stopped */
+    }
+    void this.ctx?.close().catch(() => {});
+    this.ctx = null;
   }
 }

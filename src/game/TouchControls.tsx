@@ -102,13 +102,13 @@ export function TouchControls({ handle, visible }: Props) {
   return (
     <div className="absolute inset-0 z-10">
       <div
-        className="absolute bottom-24 left-6 flex h-28 w-28 items-center justify-center rounded-full border border-border bg-surface/40"
+        className="absolute bottom-40 left-4 flex h-24 w-24 items-center justify-center rounded-full border border-border bg-surface/40"
         onPointerDown={onMoveDown}
         onPointerMove={onPtrMove}
         onPointerUp={endMove}
         onPointerCancel={endMove}
       >
-        <div ref={knob} className="h-14 w-14 rounded-full bg-fg/30" />
+        <div ref={knob} className="h-12 w-12 rounded-full bg-fg/30" />
       </div>
 
       <div
@@ -119,14 +119,15 @@ export function TouchControls({ handle, visible }: Props) {
         onPointerCancel={endMove}
       />
 
-      <div className="absolute bottom-24 right-4 flex flex-col items-end gap-3">
+      <div className="absolute bottom-36 right-4 flex flex-col items-end gap-3">
         <div className="flex gap-2">
+          <ActionBtn label="⇄" sub="Swap" onDown={() => handle?.pulse("next")} />
           <ActionBtn label="Q" sub="Frag" onDown={() => handle?.pulse("frag")} />
           <ActionBtn label="E" sub="Drive" onDown={() => handle?.pulse("overdrive")} />
           <ActionBtn label="F" sub="Cleave" onDown={() => handle?.pulse("cleave")} />
         </div>
         <div className="flex gap-2">
-          <ActionBtn label="R" onDown={() => handle?.pulse("reload")} />
+          <ActionBtn label="R" sub="Load" onDown={() => handle?.pulse("reload")} />
           <ActionBtn
             label="Aim"
             onDown={() => handle?.setAction("ads", true)}

@@ -13,7 +13,7 @@ const bootHud: HudSnapshot = {
   maxShield: 110,
   ammo: 32,
   magSize: 32,
-  reserve: 160,
+  reserve: 192,
   weapon: "ar",
   weaponName: "Vanguard ARX",
   rarity: "common",
@@ -45,6 +45,17 @@ const bootHud: HudSnapshot = {
   stats: { time: 0, kills: 0, gold: 0, xp: 0, shots: 0, hits: 0, damageDealt: 0 },
   best: null,
   sensitivity: 1,
+  spread: 0.1,
+  crit: false,
+  hitAngle: 0,
+  hitDir: 0,
+  hostiles: 0,
+  objDist: 0,
+  banner: null,
+  quality: "auto",
+  activeQuality: "medium",
+  fps: 60,
+  dodgeReady: true,
 };
 
 export function GameApp() {
@@ -121,6 +132,9 @@ export function GameApp() {
           onMute={() => handleRef.current?.setMuted(!hud.muted)}
           sensitivity={hud.sensitivity}
           onSensitivity={(v) => handleRef.current?.setSensitivity(v)}
+          quality={hud.quality}
+          activeQuality={hud.activeQuality}
+          onQuality={(q) => handleRef.current?.setQuality(q)}
           stats={hud.stats}
         />
       ) : null}

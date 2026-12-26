@@ -1,6 +1,5 @@
 import * as THREE from "three";
-
-const MAX = 520;
+import { makeGlowSprite, makeSmokeSprite } from "./textures";
 
 type P = {
   x: number;
@@ -12,29 +11,19 @@ type P = {
   life: number;
   max: number;
   size: number;
+  grow: number;
   r: number;
   g: number;
   b: number;
   drag: number;
   gy: number;
+  bounce: boolean;
 };
 
-function glowTex() {
-  const c = document.createElement("canvas");
-  c.width = 64;
-  c.height = 64;
-  const g = c.getContext("2d")!;
-  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grd.addColorStop(0, "rgba(255,255,255,1)");
-  grd.addColorStop(0.28, "rgba(255,255,255,0.65)");
-  grd.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grd;
-  g.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c);
-  t.needsUpdate = true;
-  return t;
-}
-
+/**
+ * GPU point-sprite pool. Two instances are used: an additive one for sparks,
+ * embers and void energy, and an alpha-blended one for smoke, dust and ash.
+ */
 export class ParticleField {
   object: THREE.Points;
   private pos: Float32Array;
@@ -43,51 +32,69 @@ export class ParticleField {
   private list: P[] = [];
   private geo: THREE.BufferGeometry;
   private mat: THREE.ShaderMaterial;
+  private max: number;
+  private smoke: boolean;
 
-  constructor() {
-    this.pos = new Float32Array(MAX * 3);
-    this.col = new Float32Array(MAX * 3);
-    this.siz = new Float32Array(MAX);
+  constructor(kind: "glow" | "smoke", max = 700) {
+    this.max = max;
+    this.smoke = kind === "smoke";
+    this.pos = new Float32Array(max * 3);
+    this.col = new Float32Array(max * 4);
+    this.siz = new Float32Array(max);
     this.geo = new THREE.BufferGeometry();
     this.geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
-    this.geo.setAttribute("color", new THREE.BufferAttribute(this.col, 3));
+    this.geo.setAttribute("pcolor", new THREE.BufferAttribute(this.col, 4));
     this.geo.setAttribute("size", new THREE.BufferAttribute(this.siz, 1));
     this.geo.setDrawRange(0, 0);
     this.mat = new THREE.ShaderMaterial({
       uniforms: {
-        uTex: { value: glowTex() },
-        uScale: { value: 280 },
+        uTex: { value: this.smoke ? makeSmokeSprite(4) : makeGlowSprite() },
+        uScale: { value: 600 },
       },
-      vertexShader: `
+      vertexShader: /* glsl */ `
         attribute float size;
-        attribute vec3 color;
-        varying vec3 vColor;
-        varying float vFade;
+        attribute vec4 pcolor;
+        varying vec4 vColor;
         uniform float uScale;
         void main() {
-          vColor = color;
+          vColor = pcolor;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = max(1.5, size * uScale / max(0.4, -mv.z));
+          gl_PointSize = clamp(size * uScale / max(0.3, -mv.z), 1.0, 420.0);
           gl_Position = projectionMatrix * mv;
-        }
-      `,
-      fragmentShader: `
+        }`,
+      fragmentShader: this.smoke
+        ? /* glsl */ `
         uniform sampler2D uTex;
-        varying vec3 vColor;
+        varying vec4 vColor;
         void main() {
           vec4 t = texture2D(uTex, gl_PointCoord);
-          float a = t.a;
-          if (a < 0.04) discard;
-          gl_FragColor = vec4(vColor * a, a);
-        }
-      `,
+          float a = t.a * vColor.a;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(vColor.rgb * t.rgb, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+        : /* glsl */ `
+        uniform sampler2D uTex;
+        varying vec4 vColor;
+        void main() {
+          float a = texture2D(uTex, gl_PointCoord).a * vColor.a;
+          if (a < 0.02) discard;
+          gl_FragColor = vec4(vColor.rgb * a * 2.2, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      blending: this.smoke ? THREE.NormalBlending : THREE.AdditiveBlending,
       depthWrite: false,
-      toneMapped: false,
     });
     this.object = new THREE.Points(this.geo, this.mat);
     this.object.frustumCulled = false;
+    this.object.renderOrder = this.smoke ? 8 : 9;
+  }
+
+  setViewport(heightPx: number, fovDeg: number) {
+    this.mat.uniforms.uScale.value = heightPx / (2 * Math.tan((fovDeg * Math.PI) / 360));
   }
 
   spawn(
@@ -102,8 +109,10 @@ export class ParticleField {
     color: number,
     drag = 1.8,
     gy = -4,
+    grow = 0,
+    bounce = false,
   ) {
-    if (this.list.length >= MAX) this.list.shift();
+    if (this.list.length >= this.max) this.list.shift();
     this.list.push({
       x,
       y,
@@ -114,25 +123,17 @@ export class ParticleField {
       life,
       max: life,
       size,
+      grow,
       r: ((color >> 16) & 255) / 255,
       g: ((color >> 8) & 255) / 255,
       b: (color & 255) / 255,
       drag,
       gy,
+      bounce,
     });
   }
 
-  burst(
-    x: number,
-    y: number,
-    z: number,
-    n: number,
-    color: number,
-    speed: number,
-    life: number,
-    size: number,
-    gy = -6,
-  ) {
+  burst(x: number, y: number, z: number, n: number, color: number, speed: number, life: number, size: number, gy = -6, bounce = false) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
       const e = Math.acos(2 * Math.random() - 1);
@@ -149,53 +150,52 @@ export class ParticleField {
         color,
         2.2,
         gy,
+        0,
+        bounce,
       );
     }
   }
 
-  spray(
-    x: number,
-    y: number,
-    z: number,
-    dx: number,
-    dy: number,
-    dz: number,
-    n: number,
-    color: number,
-    speed: number,
-    life: number,
-    size: number,
-  ) {
+  spray(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number, color: number, speed: number, life: number, size: number, bounce = false) {
     for (let i = 0; i < n; i++) {
       this.spawn(
         x,
         y,
         z,
-        dx * speed + (Math.random() - 0.5) * speed * 0.5,
-        dy * speed + (Math.random() - 0.5) * speed * 0.35,
-        dz * speed + (Math.random() - 0.5) * speed * 0.5,
+        dx * speed + (Math.random() - 0.5) * speed * 0.6,
+        dy * speed + (Math.random() - 0.5) * speed * 0.6,
+        dz * speed + (Math.random() - 0.5) * speed * 0.6,
         life * (0.5 + Math.random() * 0.6),
         size,
         color,
         3.2,
-        -2,
+        bounce ? -12 : -2,
+        0,
+        bounce,
       );
     }
   }
 
-  mote(x: number, y: number, z: number, color: number) {
+  /** Slow rising mote: embers, void dust. */
+  mote(x: number, y: number, z: number, color: number, size = 0.05) {
+    this.spawn(x, y, z, (Math.random() - 0.5) * 0.5, 0.25 + Math.random() * 0.5, (Math.random() - 0.5) * 0.5, 2.6 + Math.random() * 2.4, size * (0.6 + Math.random() * 0.8), color, 0.4, 0.12);
+  }
+
+  /** Billowing puff (smoke layer). */
+  puff(x: number, y: number, z: number, color: number, size: number, life: number, rise = 0.8, spread = 0.5) {
     this.spawn(
-      x,
+      x + (Math.random() - 0.5) * spread * 0.4,
       y,
-      z,
-      (Math.random() - 0.5) * 0.4,
-      0.3 + Math.random() * 0.5,
-      (Math.random() - 0.5) * 0.4,
-      2.4 + Math.random() * 2,
-      0.08 + Math.random() * 0.06,
+      z + (Math.random() - 0.5) * spread * 0.4,
+      (Math.random() - 0.5) * spread,
+      rise * (0.6 + Math.random() * 0.7),
+      (Math.random() - 0.5) * spread,
+      life * (0.7 + Math.random() * 0.6),
+      size,
       color,
-      0.4,
-      0.15,
+      1.2,
+      0.05,
+      size * 1.4,
     );
   }
 
@@ -205,28 +205,38 @@ export class ParticleField {
     for (const p of this.list) {
       p.life -= dt;
       if (p.life <= 0) continue;
-      p.vx *= Math.max(0, 1 - p.drag * dt);
+      const dr = Math.max(0, 1 - p.drag * dt);
+      p.vx *= dr;
+      p.vz *= dr;
       p.vy += p.gy * dt;
-      p.vz *= Math.max(0, 1 - p.drag * dt);
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
+      if (p.bounce && p.y < 0.03 && p.vy < 0) {
+        p.y = 0.03;
+        p.vy *= -0.35;
+        p.vx *= 0.6;
+        p.vz *= 0.6;
+      }
       live.push(p);
       const k = i * 3;
       this.pos[k] = p.x;
       this.pos[k + 1] = p.y;
       this.pos[k + 2] = p.z;
-      const fade = Math.min(1, p.life / Math.min(0.28, p.max));
-      this.col[k] = p.r * fade;
-      this.col[k + 1] = p.g * fade;
-      this.col[k + 2] = p.b * fade;
-      this.siz[i] = p.size * (0.55 + 0.45 * fade);
+      const age = 1 - p.life / p.max;
+      const fade = this.smoke ? Math.min(1, age * 6) * Math.pow(1 - age, 1.3) : Math.min(1, p.life / Math.min(0.3, p.max));
+      const c = i * 4;
+      this.col[c] = p.r;
+      this.col[c + 1] = p.g;
+      this.col[c + 2] = p.b;
+      this.col[c + 3] = fade;
+      this.siz[i] = this.smoke ? p.size + p.grow * age : p.size * (0.5 + 0.5 * fade);
       i++;
     }
     this.list = live;
     this.geo.setDrawRange(0, i);
     (this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    (this.geo.attributes.pcolor as THREE.BufferAttribute).needsUpdate = true;
     (this.geo.attributes.size as THREE.BufferAttribute).needsUpdate = true;
   }
 
@@ -237,70 +247,7 @@ export class ParticleField {
 
   dispose() {
     this.geo.dispose();
-    this.mat.dispose();
-    const tex = this.mat.uniforms.uTex.value as THREE.Texture | undefined;
-    tex?.dispose();
-  }
-}
-
-export class ScorchPool {
-  private meshes: THREE.Mesh[] = [];
-  private lives: number[] = [];
-  private scene: THREE.Scene;
-  private geo: THREE.CircleGeometry;
-  private mat: THREE.MeshBasicMaterial;
-
-  constructor(scene: THREE.Scene) {
-    this.scene = scene;
-    this.geo = new THREE.CircleGeometry(1, 12);
-    this.geo.rotateX(-Math.PI / 2);
-    this.mat = new THREE.MeshBasicMaterial({
-      color: 0x0a0a0c,
-      transparent: true,
-      opacity: 0.45,
-      depthWrite: false,
-    });
-  }
-
-  stamp(x: number, z: number, r = 1.4) {
-    let m = this.meshes.find((_, i) => this.lives[i] <= 0);
-    if (!m) {
-      if (this.meshes.length >= 18) {
-        m = this.meshes[0];
-      } else {
-        m = new THREE.Mesh(this.geo, this.mat);
-        this.scene.add(m);
-        this.meshes.push(m);
-        this.lives.push(0);
-      }
-    }
-    const i = this.meshes.indexOf(m);
-    this.lives[i] = 7;
-    m.position.set(x, 0.03, z);
-    m.scale.setScalar(r);
-    m.visible = true;
-  }
-
-  update(dt: number) {
-    for (let i = 0; i < this.meshes.length; i++) {
-      this.lives[i] -= dt;
-      const m = this.meshes[i];
-      if (this.lives[i] <= 0) {
-        m.visible = false;
-      } else {
-        (m.material as THREE.MeshBasicMaterial).opacity = Math.min(0.45, this.lives[i] * 0.08);
-      }
-    }
-  }
-
-  clear() {
-    for (const m of this.meshes) m.visible = false;
-    this.lives.fill(0);
-  }
-
-  dispose() {
-    for (const m of this.meshes) this.scene.remove(m);
-    this.geo.dispose();
+    (this.mat.uniforms.uTex.value as THREE.Texture | undefined)?.dispose();
     this.mat.dispose();
   }
 }

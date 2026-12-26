@@ -25,7 +25,7 @@ export type FloatNum = {
   text: string;
   x: number;
   y: number;
-  color: "health" | "void" | "legendary" | "fg";
+  color: "health" | "void" | "legendary" | "fg" | "crit";
   life: number;
 };
 
@@ -34,7 +34,11 @@ export type WeaponSlot = {
   name: string;
   rarity: Rarity;
   active: boolean;
+  ammo: number;
+  reserve: number;
 };
+
+export type Quality = "auto" | "low" | "medium" | "high";
 
 export type RunStats = {
   time: number;
@@ -93,6 +97,19 @@ export type HudSnapshot = {
   stats: RunStats;
   best: BestRun | null;
   sensitivity: number;
+  /** Crosshair bloom, 0 (tight) .. 1 (wide). */
+  spread: number;
+  crit: boolean;
+  /** Screen-space bearing of the last hit taken (radians, 0 = ahead, + = right). */
+  hitAngle: number;
+  hitDir: number;
+  hostiles: number;
+  objDist: number;
+  banner: { text: string; sub: string; t: number } | null;
+  quality: Quality;
+  activeQuality: "low" | "medium" | "high";
+  fps: number;
+  dodgeReady: boolean;
 };
 
 export type ControlsProbe = {
@@ -102,6 +119,12 @@ export type ControlsProbe = {
   setSteer?: (v: number) => void;
   getPos?: () => { x: number; y: number; z: number };
   getCam?: () => { x: number; y: number; z: number; fov: number; dist: number };
+  /** QA hooks: move the player, toggle invulnerability, read live combat state. */
+  teleport?: (x: number, z: number, yaw?: number) => void;
+  god?: (on: boolean) => void;
+  look?: (yaw: number, pitch: number) => void;
+  state?: () => Record<string, unknown>;
+  spawn?: (kind: EnemyKind, x: number, z: number) => void;
 };
 
 declare global {
@@ -118,8 +141,12 @@ export type AABB = {
   maxy: number;
   maxz: number;
   cover: boolean;
-  deco?: "wall" | "cover" | "car" | "pillar" | "crate";
+  deco?: "wall" | "cover" | "car" | "pillar" | "crate" | "deck" | "wreck" | "container" | "barrel";
+  /** Explosive barrels carry an id so the engine can remove them when they blow. */
+  id?: number;
 };
+
+export type Barrier = { z: number; x0: number; x1: number; after: string };
 
 export type Spawner = {
   id: string;
